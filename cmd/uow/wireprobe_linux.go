@@ -16,7 +16,9 @@ import (
 )
 
 // "uow wire-probe GATEWAY TRIES IFACE...": does the gateway answer an ARP
-// request sent out of one of these interfaces? Exit 0 = yes.
+// request sent out of one of these interfaces? Exit 0 = yes. Exit 3 = no,
+// but the request itself came back in: The cable and another bridge port
+// (the wireless uplink) lead to the same network. Exit 1 = neither.
 //
 // For the mesh-uplink watcher (internal/openwrt/mesh.go), which must know
 // whether a cable with link leads to the gateway while the wireless uplink is
@@ -29,6 +31,11 @@ import (
 // of an address answers it like any request, the answer names 0.0.0.0 as its
 // target, which no answer to the kernel's own requests does, and no ARP
 // table takes anything in from it.
+//
+// The request coming back: It left by the cable past the bridge, so the only
+// way it can arrive is through another interface, forwarded by the network
+// on the other side. With the gateway down that is the one sign that a
+// cable and the wireless uplink are both uplinks to one network (a loop).
 func wireProbe(args []string) int {
 	if len(args) < 3 {
 		fmt.Fprintln(os.Stderr, "usage: uow wire-probe GATEWAY TRIES IFACE...")
@@ -69,16 +76,26 @@ func wireProbe(args []string) int {
 	}
 	bcast := [8]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
 	buf := make([]byte, 1500)
+	back := false
 	for t := 0; t < tries; t++ {
 		for _, p := range ports {
 			syscall.Sendto(fd, p.frame, 0, &syscall.SockaddrLinklayer{Protocol: proto, Ifindex: p.index, Halen: 6, Addr: bcast})
 		}
 		for end := time.Now().Add(time.Second); time.Now().Before(end); {
-			n, _, err := syscall.Recvfrom(fd, buf, 0)
-			if err != nil || !arpProbeAnswer(buf[:n], gw, macs) {
+			n, from, err := syscall.Recvfrom(fd, buf, 0)
+			if err != nil {
 				continue
 			}
-			return 0
+			if arpProbeAnswer(buf[:n], gw, macs) {
+				return 0
+			}
+			// our own request, and not the copy of what we just sent
+			if ll, ok := from.(*syscall.SockaddrLinklayer); ok && ll.Pkttype != syscall.PACKET_OUTGOING && arpProbeOwn(buf[:n], gw, macs) {
+				back = true
+			}
+		}
+		if back {
+			return 3
 		}
 	}
 	return 1
@@ -112,6 +129,22 @@ func arpProbeAnswer(f []byte, ip net.IP, macs [][]byte) bool {
 	}
 	for _, m := range macs {
 		if bytes.Equal(f[32:38], m) {
+			return true
+		}
+	}
+	return false
+}
+
+// arpProbeOwn reports whether f is an arpProbe for ip from one of macs.
+func arpProbeOwn(f []byte, ip net.IP, macs [][]byte) bool {
+	if len(f) < 42 || binary.BigEndian.Uint16(f[12:]) != 0x0806 || binary.BigEndian.Uint16(f[20:]) != 1 {
+		return false
+	}
+	if !bytes.Equal(f[38:42], ip) || !bytes.Equal(f[28:32], []byte{0, 0, 0, 0}) {
+		return false
+	}
+	for _, m := range macs {
+		if bytes.Equal(f[22:28], m) && bytes.Equal(f[6:12], m) {
 			return true
 		}
 	}

@@ -29,8 +29,14 @@ import (
 //     test, for a gateway that does not answer such a request and for a
 //     daemon that runs elsewhere. The uplink leaves the bridge for up to 2 s
 //     and the gateway is pinged; without an answer it goes back in.
-//   - on a cable: a gateway that does not answer for 30 s brings the
-//     wireless uplink back.
+//   - on a cable: a gateway that answers neither ARP nor a ping for 30 s
+//     brings the wireless uplink back. The gateway may just be down, with the
+//     cable and the parent AP on one network, so the cable leaves the bridge
+//     first. Once the uplink is associated the ARP request goes out of the
+//     cable again: when it comes back in through the uplink, both lead to one
+//     network and the uplink is removed; if not, the cable goes back in next
+//     to it. A daemon that runs elsewhere cannot ask, so there the uplink is
+//     not added next to a cable with link.
 //
 // The gateway's MAC in the bridge's forwarding table does not tell where the
 // gateway is while both are in the bridge: every broadcast arrives through
@@ -42,6 +48,7 @@ import (
 const meshScript = `#!/bin/sh
 C=/etc/unifi-openwrt/mesh.conf
 STA=unifi_mesh
+H=/tmp/unifi-mesh.held
 # ports: the wired bridge ports with link
 ports() {
 	for p in $(ubus call network.device status | jsonfilter -e '@["br-lan"]["bridge-members"][*]'); do
@@ -56,12 +63,36 @@ meshing() { [ "$(uci -q get wireless.$STA)" = wifi-iface ]; }
 gw() { ip route show default 2>/dev/null | while read a b c d; do [ "$b" = via ] && { echo "$c"; break; }; done; }
 # the gateway answers within a second (no default gateway: nothing to ask, yes)
 reach() { g=$(gw); [ -n "$g" ] || return 0; ping -c 1 -W 1 "$g" >/dev/null 2>&1; }
-# wire N: the gateway answers an ARP request sent out of the cables only (N
-# tries of 1 s). The wireless uplink is not touched.
+helper() { [ -n "$MESH_UOW" ] && [ -x "$MESH_UOW" ]; }
+# wire N: is a cable the uplink? An ARP request for the gateway goes out of
+# the cables only (N tries of 1 s); the wireless uplink is not touched. Yes
+# when the gateway answers (W=0), and when the request itself comes back in
+# (W=3): then the cable and the wireless uplink lead to one network, which
+# is a loop while both are in the bridge, whether the gateway is there or
+# not.
 wire() {
+	W=0
 	g=$(gw); [ -n "$g" ] || return 0
-	[ -n "$MESH_UOW" ] && [ -x "$MESH_UOW" ] || return 1
-	"$MESH_UOW" wire-probe "$g" "$1" $(ports) >/dev/null 2>&1
+	W=1
+	helper || return 1
+	"$MESH_UOW" wire-probe "$g" "$1" ${held:-$(ports)} >/dev/null 2>&1
+	W=$?
+	[ $W = 0 ] || [ $W = 3 ]
+}
+why() { [ $W = 3 ] && echo "the cable and the wireless uplink lead to one network" || echo "wired uplink back"; }
+# hold: the cables with link leave the bridge, so that a wireless uplink can
+# be added next to a cable that may lead to the same network. release puts
+# them back.
+held=
+hold() {
+	held=$(ports)
+	for p in $held; do ip link set "$p" nomaster 2>/dev/null; done
+	echo "$held" > $H
+}
+release() {
+	for p in $held; do ip link set "$p" master br-lan 2>/dev/null; done
+	held=
+	rm -f $H
 }
 # probe N: does the gateway answer through a cable? Up to N tries with the
 # wireless uplink out of the bridge; it goes back in when there is no answer.
@@ -105,19 +136,31 @@ UCI
 }
 MESH_UOW=
 [ -s "$C" ] && . "$C"
-meshing && wired && { wire 3 || probe 2; } && drop "wired uplink back"
+# what a watcher that was stopped half-way left out of the bridge
+[ -s $H ] && { held=$(cat $H); release; }
+if meshing; then
+	for i in $(ubus call network.wireless status | jsonfilter -e "@.*.interfaces[@.section='$STA'].ifname"); do
+		[ -e /sys/class/net/$i/master ] || ip link set "$i" master br-lan 2>/dev/null
+	done
+fi
+meshing && wired && { wire 3 || probe 2; } && drop "$(why)"
 lost=0
 down=0
 wait=60
 dead=0   # looks, on a cable, at a gateway that did not answer
+gwait=6  # looks without an answer before the wireless uplink is tried (30 s)
+told=0
 tick=0   # s since the last look (on a cable) or wire test (meshing next to a cable)
 slow=0   # s since the last test with the uplink out of the bridge
 nolink=1 # no cable had link at the last pass
 while :; do
+	# without the uplink there is nothing to hold a cable for
+	[ -n "$held" ] && ! meshing && release
 	# no config (meshing off in the UniFi, or -mesh-uplink off): no wireless uplink
 	if [ ! -s "$C" ]; then
-		lost=0 down=0 wait=60 dead=0
+		lost=0 down=0 wait=60 dead=0 gwait=6
 		meshing && drop "meshing off"
+		[ -n "$held" ] && release
 		sleep 5
 		continue
 	fi
@@ -130,17 +173,45 @@ while :; do
 		tick=$((tick + 1))
 		if [ $tick -ge 5 ]; then
 			tick=0
-			if reach; then
-				dead=0 wait=60
+			# by ARP out of the cable, or by ping: either answer will do
+			if wire 1 || reach; then
+				dead=0 wait=60 gwait=6 told=0
 			else
 				dead=$((dead + 1))
 			fi
-			if [ $dead -ge 6 ]; then
+			if [ $dead -ge $gwait ]; then
 				dead=0
-				join "a cable has link but the gateway has not answered for 30 s"
+				if helper; then
+					# The cable may lead to the same network as the mesh (gateway
+					# down, switch up). It leaves the bridge until that is known.
+					hold
+					join "a cable has link but the gateway has not answered for $((gwait * 5)) s"
+				elif [ $told = 0 ]; then
+					told=1
+					logger -t unifi-mesh "a cable has link and the gateway does not answer: no wireless uplink, the daemon is not on this AP to tell whether both lead to one network"
+				fi
 			fi
 		fi
 	else
+		if [ -n "$held" ] && linked; then
+			# The uplink is associated and the cable is still out of the bridge:
+			# do the two lead to one network? Asked for 10 s: associated is not
+			# yet forwarding.
+			if wire 10; then
+				drop "$(why)"
+				release
+				# the mesh is no way around a silent gateway here: try less often
+				gwait=$((gwait * 2))
+				[ $gwait -gt 120 ] && gwait=120
+				lost=0 down=0 dead=0 tick=0
+			else
+				release
+				logger -t unifi-mesh "the cable does not lead to the network of the wireless uplink: both kept"
+				nolink=0 tick=0 slow=0
+			fi
+			sleep 1
+			continue
+		fi
 		if wired; then
 			# meshing next to a cable with link: is the cable the uplink?
 			ok=0
@@ -160,7 +231,7 @@ while :; do
 			nolink=0
 			if [ $ok = 1 ]; then
 				lost=0 down=0 wait=60 dead=0 tick=0
-				drop "wired uplink back"
+				drop "$(why)"
 				sleep 1
 				continue
 			fi
@@ -246,11 +317,17 @@ mv /etc/unifi-openwrt/mesh.conf.new /etc/unifi-openwrt/mesh.conf
 cat > /etc/unifi-openwrt/mesh.sh.new <<'SCRIPT'
 ` + meshScript + `SCRIPT
 chmod 755 /etc/unifi-openwrt/mesh.sh.new
-cmp -s /etc/unifi-openwrt/mesh.sh.new /etc/unifi-openwrt/mesh.sh && rm -f /etc/unifi-openwrt/mesh.sh.new || mv /etc/unifi-openwrt/mesh.sh.new /etc/unifi-openwrt/mesh.sh
+new=0
+cmp -s /etc/unifi-openwrt/mesh.sh.new /etc/unifi-openwrt/mesh.sh && rm -f /etc/unifi-openwrt/mesh.sh.new || { mv /etc/unifi-openwrt/mesh.sh.new /etc/unifi-openwrt/mesh.sh; new=1; }
 # procd starts the "mesh" instance only if mesh.sh exists at service start:
 # on the first sync, reload so it starts (unchanged instances keep running)
 if [ "$(ubus call service list '{"name":"unifi-openwrt"}' | jsonfilter -e '@[*].instances.mesh.running')" != true ]; then
 	/etc/init.d/unifi-openwrt reload
+elif [ $new = 1 ]; then
+	# A running watcher is the old file (after an upgrade procd has started it
+	# before this sync). Ended, procd starts it again 5 s later from the new one.
+	pid=$(ubus call service list '{"name":"unifi-openwrt"}' | jsonfilter -e '@[*].instances.mesh.pid')
+	case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null || true ;; esac
 fi
 echo ok`
 	out, err := cl.RunStdin("sh -c "+shQuote(script), []byte(conf))

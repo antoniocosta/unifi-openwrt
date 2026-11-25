@@ -42,4 +42,16 @@ func TestARPProbe(t *testing.T) {
 	if arpProbeAnswer(other, gw, macs) || arpProbeAnswer(req, gw, macs) || arpProbeAnswer(ans[:30], gw, macs) {
 		t.Error("another host's answer, a request or a short frame was taken")
 	}
+	// our own request, as it comes back through another interface
+	if !arpProbeOwn(req, gw, macs) {
+		t.Error("our own request was not recognised")
+	}
+	foreign := append([]byte{}, req...)
+	copy(foreign[6:12], gmac)
+	copy(foreign[22:28], gmac)
+	asked := append([]byte{}, req...)
+	copy(asked[38:42], []byte{192, 0, 2, 2})
+	if arpProbeOwn(foreign, gw, macs) || arpProbeOwn(asked, gw, macs) || arpProbeOwn(ans, gw, macs) || arpProbeOwn(req[:30], gw, macs) {
+		t.Error("another host's request, one for another address, an answer or a short frame was taken")
+	}
 }

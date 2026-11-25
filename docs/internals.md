@@ -859,8 +859,19 @@ passphrase, 5 GHz radio, accepted parents) and `mesh.sh`; procd runs
   does not say so: a client plugged into the AP has link, and so has a
   cable to a switch that lost its own uplink. An AP without a default
   gateway cannot ask; for it a cable with link is the uplink.
-- On a cable (no wireless uplink): The gateway is pinged every 5 s. No
-  answer for 30 s: Add the wireless uplink, as below.
+- On a cable (no wireless uplink): Every 5 s the gateway is asked by ARP
+  out of the cable, then by ping; either answer will do. No answer for
+  30 s: Add the wireless uplink, as below, with the cable out of the bridge.
+- The cable is out of the bridge because a silent gateway can also be one
+  that is down, with the switch and the parent AP still up: The cable and
+  the wireless uplink then lead to one network. Once the uplink is
+  associated, `uow wire-probe` sends its ARP probe out of the cable for up
+  to 10 s. The probe comes back in through the uplink (exit code 3): One
+  network, so the uplink is dropped, the cable goes back, and the wait
+  before the next try doubles, up to 10 minutes. It does not come back: The
+  cable goes back in next to the uplink. With a daemon that does not run on
+  the AP there is no probe, and the uplink is not added next to a cable with
+  link; the log says so.
 - No cable has link for 20 s: Add `wireless.unifi_mesh` (mode `sta`,
   `wds 1`, `psk2+ccmp`, network `lan`) and `wifi reload`.
 - Meshing, and a cable has link: `uow wire-probe` (the daemon's binary,
@@ -886,10 +897,14 @@ passphrase, 5 GHz radio, accepted parents) and `mesh.sh`; procd runs
 
 **The AP is not uplinked by cable and Wi-Fi at once for long** (that would
 loop the network): at most a few seconds after a cable gets link, and at
-most 10 s after a cable that had link starts to reach the gateway.
+most 10 s after a cable that had link starts to lead to the same network.
+
+`SyncMesh` ends a running watcher when it has written a new `mesh.sh`; procd
+starts it again from the new file 5 s later.
 
 Measured on a Linksys E4200 v2 (`mwl8k`) behind a UniFi switch, with the
-switch port switched off and on, and moved to an empty VLAN and back:
+switch port switched off and on, and moved to an empty VLAN and back, before
+the cable was held out of the bridge:
 
 | Event | What happened |
 |---|---|

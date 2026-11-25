@@ -22,14 +22,20 @@ func TestMeshScript(t *testing.T) {
 	// a cable that is the uplink must reset the wait for an uplink that does
 	// not associate
 	if !strings.Contains(meshScript, "if [ $ok = 1 ]; then\n\t\t\t\tlost=0 down=0 wait=60") ||
-		!strings.Contains(meshScript, "if reach; then\n\t\t\t\tdead=0 wait=60") {
+		!strings.Contains(meshScript, "if wire 1 || reach; then\n\t\t\t\tdead=0 wait=60") {
 		t.Fatal("a cable that reaches the gateway must reset down and wait")
 	}
 	// link alone never removes the uplink: every drop for a cable follows a test
 	for _, l := range strings.Split(meshScript, "\n") {
-		if strings.Contains(l, `drop "wired uplink back"`) && !strings.Contains(l, "wire 3 || probe 2") && strings.TrimSpace(l) != `drop "wired uplink back"` {
+		if strings.Contains(l, `drop "$(why)"`) && !strings.Contains(l, "wire 3 || probe 2") && strings.TrimSpace(l) != `drop "$(why)"` {
 			t.Fatalf("drop without a gateway test: %q", l)
 		}
+	}
+	// a wireless uplink next to a cable with link is added with the cable out
+	// of the bridge, and only when the helper can tell the two apart
+	j := meshScript[strings.Index(meshScript, "if [ $dead -ge $gwait ]; then"):]
+	if h, k := strings.Index(j, "hold\n"), strings.Index(j, "join "); h < 0 || k < 0 || h > k || !strings.Contains(j[:h], "if helper; then") {
+		t.Fatal("joining next to a cable with link must hold the cable first, and needs the helper")
 	}
 	if strings.Contains(meshScript, "`") {
 		t.Fatal("a backquote would end the Go string")
