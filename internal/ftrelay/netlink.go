@@ -17,13 +17,19 @@ import (
 var ne = binary.NativeEndian
 
 const (
-	iflaIfname   = 3
-	iflaMaster   = 10
-	iflaLinkinfo = 18
-	infoKind     = 1
-	infoData     = 2
-	vethInfoPeer = 1
-	nlaNested    = 0x8000
+	iflaIfname          = 3
+	iflaMaster          = 10
+	iflaLinkinfo        = 18
+	iflaAfSpec          = 26
+	infoKind            = 1
+	infoData            = 2
+	vethInfoPeer        = 1
+	iflaBridgeFlags     = 0
+	iflaBridgeVlanInfo  = 2
+	bridgeFlagsMaster   = 1
+	bridgeVlanInfoPVID  = 1 << 1
+	bridgeVlanInfoUntag = 1 << 2
+	nlaNested           = 0x8000
 )
 
 func nlAttr(typ uint16, data []byte) []byte {
@@ -103,6 +109,28 @@ func setLink(index, master int) error {
 		body = append(body, nlAttr(iflaMaster, m)...)
 	}
 	return nlRequest(syscall.RTM_NEWLINK, 0, body)
+}
+
+// bridgeVLANBody builds the RTM_SETLINK (AF_BRIDGE) body that marks vid as
+// PVID + egress untagged on portIndex.
+func bridgeVLANBody(portIndex int, vid uint16) []byte {
+	hdr := make([]byte, 16)
+	hdr[0] = syscall.AF_BRIDGE
+	ne.PutUint32(hdr[4:], uint32(portIndex))
+	flags := make([]byte, 2)
+	ne.PutUint16(flags, bridgeFlagsMaster)
+	vinfo := make([]byte, 4)
+	ne.PutUint16(vinfo[0:2], bridgeVlanInfoPVID|bridgeVlanInfoUntag)
+	ne.PutUint16(vinfo[2:4], vid)
+	spec := append(nlAttr(iflaBridgeFlags, flags), nlAttr(iflaBridgeVlanInfo, vinfo)...)
+	return append(hdr, nlAttr(iflaAfSpec|nlaNested, spec)...)
+}
+
+// setBridgeVLAN configures vid as PVID + egress untagged on a bridge port so
+// frames injected on a vlan_filtering=1 bridge reach the matching bridge.<vid>
+// interface (for example br-lan.1).
+func setBridgeVLAN(portIndex int, vid uint16) error {
+	return nlRequest(syscall.RTM_SETLINK, 0, bridgeVLANBody(portIndex, vid))
 }
 
 // masterOf returns the bridge an interface is a port of ("" = none).

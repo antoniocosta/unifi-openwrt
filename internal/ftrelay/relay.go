@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -60,14 +62,18 @@ type arrival struct {
 	at    time.Time
 }
 
-// link is the relay's plumbing on one bridge.
+// link is the relay's plumbing on one bridge (or bridge VLAN subinterface such
+// as br-lan.1, where master is the parent bridge br-lan and vlan is 1).
 type link struct {
-	bridge     string
-	bridgeMAC  MAC
-	port, peer string // veth: port is in the bridge, the relay writes into peer
-	tap, inj   int    // sockets: on the bridge, on peer
-	peerIndex  int
-	stop       chan struct{}
+	bridge      string // hostapd's ft_iface (tap + outgoing socket, e.g. br-lan or br-lan.1)
+	master      string // actual Linux bridge that owns port (e.g. br-lan)
+	vlan        uint16 // >0 when bridge is <master>.<vlan> under vlan_filtering=1
+	bridgeIndex int    // ifindex of bridge when opened (detects recreated VLAN subinterfaces)
+	bridgeMAC   MAC
+	port, peer  string // veth: port is in master, the relay writes into peer
+	tap, inj    int    // sockets: on bridge, on peer
+	peerIndex   int
+	stop        chan struct{}
 }
 
 const (
@@ -179,7 +185,44 @@ func (r *Relay) Close() {
 }
 
 func (l *link) healthy() bool {
-	return masterOf(l.port) == l.bridge
+	if masterOf(l.port) != l.master {
+		return false
+	}
+	br, err := net.InterfaceByName(l.bridge)
+	if err != nil || br.Index != l.bridgeIndex {
+		return false
+	}
+	return true
+}
+
+// parseBridgeVLANIface splits "<bridge>.<vid>" (vid 1..4094) into its parent
+// bridge name and VLAN ID.
+func parseBridgeVLANIface(name string) (string, uint16, bool) {
+	base, vidStr, ok := strings.Cut(name, ".")
+	if !ok || base == "" {
+		return "", 0, false
+	}
+	v, err := strconv.Atoi(vidStr)
+	if err != nil || v < 1 || v > 4094 || strconv.Itoa(v) != vidStr {
+		return "", 0, false
+	}
+	return base, uint16(v), true
+}
+
+// resolveBridgeMaster returns the Linux bridge that owns the relay's veth port
+// and the VLAN ID to mark PVID+untagged (0 for a plain bridge). When hostapd
+// sets ft_iface=br-lan.1 on a vlan_filtering=1 bridge, the veth port attaches
+// to parent bridge br-lan with VLAN 1 while the tap socket stays on br-lan.1.
+func resolveBridgeMaster(iface string) (string, uint16) {
+	if _, err := os.Stat("/sys/class/net/" + iface + "/bridge"); err == nil {
+		return iface, 0
+	}
+	if base, vid, ok := parseBridgeVLANIface(iface); ok {
+		if _, err := os.Stat("/sys/class/net/" + base + "/bridge"); err == nil {
+			return base, vid
+		}
+	}
+	return iface, 0
 }
 
 func (l *link) close() {
@@ -189,7 +232,7 @@ func (l *link) close() {
 	delLink(l.port)
 }
 
-// open builds the plumbing on one bridge.
+// open builds the plumbing on one bridge (or bridge VLAN subinterface).
 func (r *Relay) open(bridge string) (*link, error) {
 	br, err := net.InterfaceByName(bridge)
 	if err != nil {
@@ -197,6 +240,14 @@ func (r *Relay) open(bridge string) (*link, error) {
 	}
 	if len(br.HardwareAddr) != 6 {
 		return nil, errors.New("not an Ethernet interface")
+	}
+	masterName, vlanID := resolveBridgeMaster(bridge)
+	master := br
+	if masterName != bridge {
+		master, err = net.InterfaceByName(masterName)
+		if err != nil {
+			return nil, fmt.Errorf("parent bridge %s: %w", masterName, err)
+		}
 	}
 	// a free pair number: one pair per bridge
 	used := map[string]bool{}
@@ -209,7 +260,7 @@ func (r *Relay) open(bridge string) (*link, error) {
 			break
 		}
 	}
-	l := &link{bridge: bridge, stop: make(chan struct{}), tap: -1, inj: -1}
+	l := &link{bridge: bridge, master: masterName, vlan: vlanID, bridgeIndex: br.Index, stop: make(chan struct{}), tap: -1, inj: -1}
 	copy(l.bridgeMAC[:], br.HardwareAddr)
 	l.port, l.peer = vethNames(n)
 	delLink(l.port) // left over from a daemon that was killed
@@ -240,8 +291,13 @@ func (r *Relay) open(bridge string) (*link, error) {
 		return fail(err)
 	}
 	l.peerIndex = peer.Index
-	if err := setLink(port.Index, br.Index); err != nil {
-		return fail(fmt.Errorf("adding %s to %s: %w", l.port, bridge, err))
+	if err := setLink(port.Index, master.Index); err != nil {
+		return fail(fmt.Errorf("adding %s to %s: %w", l.port, masterName, err))
+	}
+	if vlanID > 0 {
+		if err := setBridgeVLAN(port.Index, vlanID); err != nil {
+			return fail(fmt.Errorf("setting VLAN %d on %s: %w", vlanID, l.port, err))
+		}
 	}
 	if err := setLink(peer.Index, 0); err != nil {
 		return fail(err)
