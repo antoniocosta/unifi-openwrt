@@ -208,6 +208,10 @@ part of this repository.
   the other radios, then `uci commit wireless; wifi`). A radio that is
   switched off is left alone and not shown in the UniFi, which is also the
   way to keep a radio out of it; the daemon's log says so at start.
+- **The network cable in a port of `br-lan`.** The daemon leaves the wired
+  ports as they are. On a router whose `wan` port is outside `br-lan`
+  (OpenWrt's default), use a LAN port, or add `wan` to `br-lan` and delete
+  the `wan` and `wan6` interfaces. Otherwise Wi-Fi clients get no address.
 - **Full wpad** (`wpad-mbedtls`, `wpad-wolfssl` or `wpad-openssl`) instead of
   `wpad-basic-*`: Needed for 802.11k/v and the runtime deny
   list. Install it from the package feed; check with `--simulate` before
