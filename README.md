@@ -33,7 +33,7 @@ So this repo does two things:
   [docs/internals.md](docs/internals.md), so it can be checked, ported to other devices, or carried
   on by anyone.
 
-> **Tested on seven devices only**, listed under
+> **Tested on eight devices only**, listed under
 > [Tested devices](#tested-devices). Other OpenWrt devices, other UniFi
 > models and other controller versions are **best effort**: They will very
 > likely work, they just have not been tried yet. Reports are welcome.
@@ -112,6 +112,7 @@ has the row to copy and what each cell needs.
 | [D-Link DIR-878 A1](https://openwrt.org/toh/d-link/dir-878_a1) | MediaTek MT7621, Wi-Fi 5 | 25.12.6 | UAP-AC-Pro (`U7PG2`) | Network 10.6.109 | By [@Lukas-Heiligenbrunner](https://github.com/Lukas-Heiligenbrunner): SSH adoption after the inform address changed, and "Override inform host" set to a name; the neighbour list next to two UAP-AC-Pros and a U7 Lite |
 | [Google Wifi (Gale / Breeze GJ2CQ)](https://openwrt.org/toh/google/wifi) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-Pro (`U7PG2`) | Not reported, on a UCG-Fiber | By [@girthub](https://github.com/girthub): Package install, adoption, automatic rollback, 2.4/5 GHz WLANs across tagged VLANs (20/30), LLDP uplink, 802.11k neighbour lists, client roaming with a U7 Pro |
 | [Cisco Meraki MR52](https://openwrt.org/toh/meraki/mr52) | Qualcomm IPQ8068, QCA9984 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-HD (`U7HD`) | Not reported | By [@Firefishy](https://github.com/Firefishy): Wired. Adoption, and both Ethernet ports reported with link speed. The controller still showed "Poor Ethernet Link Speed" (open) |
+| [TP-Link Deco M5](https://forum.openwrt.org/t/ipq4019-adding-support-for-tp-link-deco-m5/85061) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | Snapshot | UAP-AC-HD (`U7HD`) | Network 10.6.109 on UniFi OS Server 5.1.42 | By [@krystofkrticka](https://github.com/krystofkrticka): Package install, adoption, a WLAN on the default network with the cable in the LAN port. Bands, VLANs and roaming not yet tested |
 
 ## What works
 
@@ -329,6 +330,8 @@ Contributors:
   and the apk-tools version of the package build, tested on a Google Wifi.
 - [@Firefishy](https://github.com/Firefishy): Reported and tested the port
   detection on a Cisco Meraki MR52.
+- [@krystofkrticka](https://github.com/krystofkrticka): Reported and tested
+  a TP-Link Deco M5.
 
 Similar projects:
 
