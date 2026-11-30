@@ -110,7 +110,7 @@ has the row to copy and what each cell needs.
 | [Linksys E4200 v2](https://openwrt.org/toh/hwdata/linksys/linksys_e4200_v2) | Marvell Kirkwood, 2x 88W8366 (`mwl8k`), Wi-Fi 4 | 23.05.6 | UAP Pro (`U7P`) | Network 11.1.50 on a UCG Ultra | By [@rbferreira](https://github.com/rbferreira): Package install, SSH adoption with the controller on another address, the rollback timer, mesh uplink to a UniFi AP (a U7 Lite) |
 | [TP-Link Archer BE800](https://forum.openwrt.org/t/openwrt-for-tp-link-be800/227055) | Qualcomm IPQ9574 (`ath12k`), Wi-Fi 7, one phy for 2.4, 5 and 6 GHz | Snapshot | U7 Pro (`U7PRO`) | Not reported | By [@Kelon5212001](https://github.com/Kelon5212001): Adoption, all three radios, WLANs applied. Tested on 0.2.0 plus the fixes; confirmation on the merged code is pending. The mesh uplink joins but does not pass traffic (driver limit) |
 | [D-Link DIR-878 A1](https://openwrt.org/toh/d-link/dir-878_a1) | MediaTek MT7621, Wi-Fi 5 | 25.12.6 | UAP-AC-Pro (`U7PG2`) | Network 10.6.109 | By [@Lukas-Heiligenbrunner](https://github.com/Lukas-Heiligenbrunner): SSH adoption after the inform address changed, and "Override inform host" set to a name; the neighbour list next to two UAP-AC-Pros and a U7 Lite |
-| [Google Wifi (Gale / Breeze GJ2CQ)](https://openwrt.org/toh/google/wifi) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-Pro (`U7PG2`) | Not reported, on a UCG-Fiber | By [@girthub](https://github.com/girthub): Package install, adoption, automatic rollback, 2.4/5 GHz WLANs across tagged VLANs (20/30), LLDP uplink, 802.11k neighbour lists, client roaming with a U7 Pro |
+| [Google Wifi (Gale / Breeze GJ2CQ)](https://openwrt.org/toh/google/wifi) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-Pro (`U7PG2`), UAP-AC-IW (`U7IW`) | Network 11.0.99 on a UCG-Fiber | By [@girthub](https://github.com/girthub): Package install, adoption, automatic rollback, 2.4/5 GHz WLANs across tagged VLANs (20/30), LLDP uplink, 802.11k neighbour lists, client roaming with a U7 Pro, DFS and automatic channels with four WLANs on a radio |
 | [Cisco Meraki MR52](https://openwrt.org/toh/meraki/mr52) | Qualcomm IPQ8068, QCA9984 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-HD (`U7HD`) | Not reported | By [@Firefishy](https://github.com/Firefishy): Wired. Adoption, and both Ethernet ports reported with link speed. The controller still showed "Poor Ethernet Link Speed" (open) |
 | [TP-Link Deco M5](https://forum.openwrt.org/t/ipq4019-adding-support-for-tp-link-deco-m5/85061) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | Snapshot | UAP-AC-HD (`U7HD`) | Network 10.6.109 on UniFi OS Server 5.1.42 | By [@krystofkrticka](https://github.com/krystofkrticka): Package install, adoption, a WLAN on the default network on 2.4 and 5 GHz, with the cable in the LAN port, client roaming. VLANs not yet tested |
 
@@ -236,7 +236,8 @@ part of this repository.
   change is confirmed. 20 s after an apply (2 s after MAC list changes made
   in hostapd) the daemon checks that every enabled radio with interfaces is
   up, that each of its WLANs is on the air and that the controller can still
-  be reached. If not, it rolls back at once.
+  be reached. If not, it rolls back at once. A WLAN that is still starting
+  (channel selection, radar check) gets up to 2.5 minutes more.
 - **MAC lists without a Wi-Fi restart**: A plan that changes only MAC filters
   (Lock to AP, MAC filter) is applied in the running hostapd; only the
   clients it denies are disconnected.
@@ -326,8 +327,10 @@ Contributors:
   host name the AP cannot resolve, genuine UniFi APs recognised as
   neighbours, Roaming Assistant, and MAC list changes without a Wi-Fi
   restart, tested on a D-Link DIR-878.
-- [@girthub](https://github.com/girthub): The uplink port for VLAN bridges
-  and the apk-tools version of the package build, tested on a Google Wifi.
+- [@girthub](https://github.com/girthub): The uplink port for VLAN bridges,
+  the health check on a radio with several WLANs during channel selection
+  and radar checks, and the apk-tools version of the package build, tested
+  on a Google Wifi.
 - [@Firefishy](https://github.com/Firefishy): Reported and tested the port
   detection on a Cisco Meraki MR52.
 - [@krystofkrticka](https://github.com/krystofkrticka): Reported and tested
