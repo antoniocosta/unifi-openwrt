@@ -6,8 +6,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/antoniocosta/unifi-openwrt/internal/translate"
@@ -235,15 +240,85 @@ wifi`, id))
 }
 
 // wifiProbe prints netifd's view of the radios, hostapd's state of every BSS
-// ("hostapd.<ifname> <state>") and the kernel's interfaces.
+// ("hostapd.<ifname> <state>") and the kernel's interfaces. On OpenWrt 25.12+,
+// hostapd does not register ubus objects until ACS and DFS CAC finish, so for
+// any /var/run/hostapd/<ifname> socket not already answered by ubus, fall back
+// to hostapd_cli when installed (zero extra forks during steady state).
 const wifiProbe = `ubus call network.wireless status || exit 1
 echo "=== hostapd"
+seen=" "
 for o in $(ubus list "hostapd.*" 2>/dev/null); do
-  echo "$o $(ubus call "$o" get_status 2>/dev/null | jsonfilter -e "@.status" 2>/dev/null)"
+  st=$(ubus call "$o" get_status 2>/dev/null | jsonfilter -e "@.status" 2>/dev/null)
+  echo "$o $st"
+  [ -n "$st" ] && seen="$seen${o#hostapd.} "
 done
+if command -v hostapd_cli >/dev/null 2>&1; then
+  for s in /var/run/hostapd/*; do
+    [ -S "$s" ] || continue
+    i=${s##*/}
+    [ "$i" = global ] && continue
+    case "$seen" in *" $i "*) continue ;; esac
+    st=$(hostapd_cli -p /var/run/hostapd -i "$i" status 2>/dev/null | sed -n 's/^state=//p' | head -n 1)
+    [ -n "$st" ] && echo "hostapd.$i $st"
+  done
+fi
 echo "=== iw"
 iw dev 2>/dev/null
 true`
+
+const hostapdCtrlDir = "/var/run/hostapd"
+
+var hostapdCtrlSeq atomic.Uint64
+
+// hostapdCtrlState queries hostapd's UNIX datagram control socket directly for
+// the BSS state ("DFS", "ACS", "HT_SCAN", "COUNTRY_UPDATE", "ENABLED", etc.).
+// Used in local mode so stock OpenWrt APs without hostapd_cli still see exact
+// states before hostapd registers its ubus objects.
+func hostapdCtrlState(ctrlDir, ifname string) string {
+	if ctrlDir == "" || ifname == "" || ifname == "global" || ifname == "." || ifname == ".." || strings.ContainsAny(ifname, `/\`) {
+		return ""
+	}
+	sockPath := filepath.Join(ctrlDir, ifname)
+	fi, err := os.Stat(sockPath)
+	if err != nil || fi.Mode().Type() != os.ModeSocket {
+		return ""
+	}
+	localPath := filepath.Join(os.TempDir(), fmt.Sprintf("uow-hp-%d-%d.sock", os.Getpid(), hostapdCtrlSeq.Add(1)))
+	_ = os.Remove(localPath)
+	conn, err := net.DialUnix("unixgram", &net.UnixAddr{Name: localPath, Net: "unixgram"}, &net.UnixAddr{Name: sockPath, Net: "unixgram"})
+	if err != nil {
+		_ = os.Remove(localPath)
+		return ""
+	}
+	defer func() {
+		_ = conn.Close()
+		_ = os.Remove(localPath)
+	}()
+	// OpenWrt runs hostapd under procd-ujail as user/group network without
+	// CAP_DAC_OVERRIDE; match the control socket's owner/group and mode 0660
+	// so hostapd can sendto() replies back to our ephemeral client socket.
+	_ = os.Chmod(localPath, 0o660)
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		if os.Lchown(localPath, int(st.Uid), int(st.Gid)) != nil {
+			_ = os.Lchown(localPath, -1, int(st.Gid))
+		}
+	}
+	_ = conn.SetDeadline(time.Now().Add(500 * time.Millisecond))
+	if _, err := conn.Write([]byte("STATUS")); err != nil {
+		return ""
+	}
+	buf := make([]byte, 8192)
+	n, err := conn.Read(buf)
+	if err != nil || n == 0 {
+		return ""
+	}
+	for _, line := range strings.Split(string(buf[:n]), "\n") {
+		if st, ok := strings.CutPrefix(strings.TrimSpace(line), "state="); ok && st != "" {
+			return st
+		}
+	}
+	return ""
+}
 
 // WifiHealthy checks that every enabled radio with interfaces is up and that
 // each of its AP interfaces is on the air. A radio with no (enabled)
@@ -262,12 +337,25 @@ func (cl *Client) WifiHealth() (ok, starting bool, why string) {
 	if err != nil {
 		return false, false, err.Error()
 	}
-	return wifiHealth(out)
+	var lookup func(string) string
+	if cl.IsLocal() {
+		lookup = func(ifname string) string {
+			return hostapdCtrlState(hostapdCtrlDir, ifname)
+		}
+	}
+	return wifiHealthWithFallback(out, lookup)
 }
 
 func wifiStatusOK(js []byte) (bool, string) {
 	ok, _, why := wifiHealth(js)
 	return ok, why
+}
+
+// WifiWaitDFSOnly reports whether a starting=true WifiHealth reason is waiting
+// solely on unstarted sibling BSSes whose radio is in DFS CAC (no other radio
+// is down, off the air, or still in ACS/HT_SCAN/COUNTRY_UPDATE).
+func WifiWaitDFSOnly(why string) bool {
+	return strings.HasPrefix(why, "WLANs waiting on DFS:")
 }
 
 // wifiHealth reads wifiProbe's output. netifd reports a radio as up as soon
@@ -280,11 +368,18 @@ func wifiStatusOK(js []byte) (bool, string) {
 //     the interface yet: starting.
 //   - hostapd says anything else (DISABLED, UNINITIALIZED): not on the air.
 //   - hostapd has no answer for it (no ubus object under that name): the
-//     kernel's interface must be an AP on a channel.
+//     kernel's interface must be an AP on a channel, unless another AP BSS on
+//     the same radio is in DFS (sibling BSSes wait until CAC finishes so they
+//     are judged once on the air; callers may accept DFS alone if a long CAC
+//     outlasts retries) or in ACS / HT_SCAN / COUNTRY_UPDATE (still starting).
 //
 // Output without the hostapd and iw parts (only the status JSON) checks the
 // radios alone.
 func wifiHealth(out []byte) (ok, starting bool, why string) {
+	return wifiHealthWithFallback(out, nil)
+}
+
+func wifiHealthWithFallback(out []byte, lookup func(ifname string) string) (ok, starting bool, why string) {
 	js, rest, probed := strings.Cut(string(out), "\n=== hostapd\n")
 	hp, iw, _ := strings.Cut(rest, "=== iw\n")
 	type radio struct {
@@ -321,7 +416,7 @@ func wifiHealth(out []byte) (ok, starting bool, why string) {
 			onAir[cur] = true
 		}
 	}
-	var down, off, wait []string
+	var down, off, wait, dfsWait []string
 	for name, r := range m {
 		if r.Disabled || len(r.Interfaces) == 0 {
 			continue
@@ -332,6 +427,36 @@ func wifiHealth(out []byte) (ok, starting bool, why string) {
 		}
 		if !probed {
 			continue
+		}
+		// In local mode, query /var/run/hostapd/<ifname> directly for any AP BSS
+		// not already answered by ubus or hostapd_cli (e.g. OpenWrt 25.12 during
+		// DFS CAC / ACS without hostapd-utils installed).
+		if lookup != nil {
+			for _, i := range r.Interfaces {
+				if i.Config.Mode != "ap" || i.Ifname == "" || state[i.Ifname] != "" {
+					continue
+				}
+				if st := lookup(i.Ifname); st != "" {
+					state[i.Ifname] = st
+				}
+			}
+		}
+		// On multi-BSS radios, hostapd registers secondary BSSes only after the
+		// primary BSS finishes ACS / HT_SCAN / COUNTRY_UPDATE / DFS CAC.
+		var radioDFS bool
+		var radioStarting string
+		for _, i := range r.Interfaces {
+			if i.Config.Mode != "ap" || i.Ifname == "" {
+				continue
+			}
+			switch st := state[i.Ifname]; st {
+			case "DFS":
+				radioDFS = true
+			case "ACS", "HT_SCAN", "COUNTRY_UPDATE":
+				if radioStarting == "" {
+					radioStarting = st
+				}
+			}
 		}
 		for _, i := range r.Interfaces {
 			if i.Config.Mode != "ap" {
@@ -345,7 +470,12 @@ func wifiHealth(out []byte) (ok, starting bool, why string) {
 				wait = append(wait, i.Ifname+" ("+st+")")
 			case st != "":
 				off = append(off, i.Ifname+" ("+st+")")
-			case !onAir[i.Ifname]:
+			case onAir[i.Ifname]:
+			case radioStarting != "":
+				wait = append(wait, i.Ifname+" (waiting on "+radioStarting+")")
+			case radioDFS:
+				dfsWait = append(dfsWait, i.Ifname+" (waiting on DFS)")
+			default:
 				off = append(off, i.Ifname+" (no channel)")
 			}
 		}
@@ -353,13 +483,18 @@ func wifiHealth(out []byte) (ok, starting bool, why string) {
 	sort.Strings(down)
 	sort.Strings(off)
 	sort.Strings(wait)
+	sort.Strings(dfsWait)
 	switch {
 	case len(down) > 0:
 		return false, false, fmt.Sprintf("radios not up: %v", down)
 	case len(off) > 0:
 		return false, false, fmt.Sprintf("WLANs not on the air: %v", off)
 	case len(wait) > 0:
-		return false, true, fmt.Sprintf("WLANs still starting: %v", wait)
+		all := append(append([]string(nil), wait...), dfsWait...)
+		sort.Strings(all)
+		return false, true, fmt.Sprintf("WLANs still starting: %v", all)
+	case len(dfsWait) > 0:
+		return false, true, fmt.Sprintf("WLANs waiting on DFS: %v", dfsWait)
 	}
 	return true, false, fmt.Sprintf("%d radios ok", len(m))
 }

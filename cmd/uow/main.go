@@ -777,12 +777,10 @@ func syncAP(ap *openwrt.Client, cfgPath string, apply bool, api *unifiapi.Client
 	}
 	time.Sleep(wait)
 	// A network reload drops the SSH session: three more looks. A WLAN that
-	// is still starting (hostapd choosing a channel) gets up to a minute more.
-	ok, starting, why := ap.WifiHealth()
-	for try := 0; !ok && (try < 3 || starting && try < 9); try++ {
-		time.Sleep(10 * time.Second)
-		ok, starting, why = ap.WifiHealth()
-	}
+	// is still starting (ACS, HT_SCAN, COUNTRY_UPDATE, or siblings waiting on
+	// DFS CAC) gets up to 2.5 minutes more, leaving headroom before the
+	// 5-minute rollback.
+	ok, why := waitWifiHealth(ap.WifiHealth, time.Sleep)
 	if ok && ap.IsLocal() {
 		// The radios say nothing about the wired side: a change to the
 		// address (static to DHCP on a network without a DHCP server) can
@@ -845,6 +843,24 @@ func syncAP(ap *openwrt.Client, cfgPath string, apply bool, api *unifiapi.Client
 
 // appliedMsg is the log line once an apply is committed (how: see
 // openwrt.Client.Apply).
+
+// waitWifiHealth polls WifiHealth until all radios are healthy or retries run
+// out. Unstarted sibling BSSes on a DFS radio stay in wait so the loop rides
+// out a 60 s CAC and judges them once on the air; if only DFS-waiting siblings
+// remain when the tries run out (e.g. a 10-minute weather-radar CAC), accept
+// DFS alone before the 5-minute rollback timer fires.
+func waitWifiHealth(check func() (ok, starting bool, why string), sleep func(time.Duration)) (ok bool, why string) {
+	ok, starting, why := check()
+	for try := 0; !ok && (try < 3 || starting && try < 15); try++ {
+		sleep(10 * time.Second)
+		ok, starting, why = check()
+	}
+	if !ok && starting && openwrt.WifiWaitDFSOnly(why) {
+		return true, why
+	}
+	return ok, why
+}
+
 func appliedMsg(id, how string) string {
 	const check = "checking (rollback in 5 min unless confirmed)"
 	if how == "live" {
