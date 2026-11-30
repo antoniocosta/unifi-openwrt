@@ -154,6 +154,7 @@ func applyScript(ops []translate.Op, rollback time.Duration, id string) (string,
 		p, _, _ := strings.Cut(op.Key, ".")
 		pkgs[p] = true
 	}
+	hasNet := pkgs["network"]
 	var backup, restore, commit, reload []string
 	for _, p := range []string{"wireless", "system", "network"} {
 		if !pkgs[p] {
@@ -164,12 +165,16 @@ func applyScript(ops []translate.Op, rollback time.Duration, id string) (string,
 		commit = append(commit, "uci commit "+p)
 		switch p {
 		case "wireless":
-			reload = append(reload, wifiReload)
+			if !hasNet {
+				reload = append(reload, wifiReload)
+			}
 		case "system":
 			reload = append(reload, "/etc/init.d/system reload; /etc/init.d/sysntpd restart")
 		case "network":
-			// detached: the reload may drop this SSH session
-			reload = append(reload, "(sleep 1; /etc/init.d/network reload) </dev/null >/dev/null 2>&1 &")
+			// detached: the reload may drop this SSH session. Reload Wi-Fi
+			// after netifd settles so AP interfaces re-attach to rebuilt
+			// bridges (for example br-lan <-> br-lan.1 under vlan_filtering=1).
+			reload = append(reload, `(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; `+wifiReload+`) </dev/null >/dev/null 2>&1 &`)
 		}
 		delete(pkgs, p)
 	}
@@ -224,13 +229,21 @@ func cleanupScript(id string) string {
 for p in wireless system network; do ls -1 /etc/config/$p.pre-unifi-* 2>/dev/null | sort -r | tail -n +4 | xargs -r rm -f; done`, id)
 }
 
-// RollbackNow restores the config saved by apply id right away.
-func (cl *Client) RollbackNow(id string) error {
-	_, err := cl.Run(fmt.Sprintf(`touch /tmp/unifi-ok-%[1]s
+// rollbackNowScript builds the immediate rollback script for apply id.
+func rollbackNowScript(id string) string {
+	return fmt.Sprintf(`touch /tmp/unifi-ok-%[1]s
 for p in wireless system network; do [ -f /etc/config/$p.pre-unifi-%[1]s ] && cp -p /etc/config/$p.pre-unifi-%[1]s /etc/config/$p; done
 [ -f /etc/config/system.pre-unifi-%[1]s ] && { /etc/init.d/system reload; /etc/init.d/sysntpd restart; }
-[ -f /etc/config/network.pre-unifi-%[1]s ] && { (sleep 1; /etc/init.d/network reload) </dev/null >/dev/null 2>&1 & }
-wifi`, id))
+if [ -f /etc/config/network.pre-unifi-%[1]s ]; then
+	(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; wifi) </dev/null >/dev/null 2>&1 &
+else
+	wifi
+fi`, id)
+}
+
+// RollbackNow restores the config saved by apply id right away.
+func (cl *Client) RollbackNow(id string) error {
+	_, err := cl.Run(rollbackNowScript(id))
 	return err
 }
 

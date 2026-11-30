@@ -136,12 +136,58 @@ func TestApplyScriptSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{sc, sc[strings.Index(sc, "<<'RB'\n")+7 : strings.Index(sc, "\nRB\n")]} {
+	for _, s := range []string{sc, sc[strings.Index(sc, "<<'RB'\n")+7 : strings.Index(sc, "\nRB\n")], rollbackNowScript("ID2")} {
 		c := exec.Command("sh", "-n")
 		c.Stdin = strings.NewReader(s)
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("sh -n: %v %s\n%s", err, out, s)
 		}
+	}
+}
+
+func TestApplyScriptNetworkReloadsWifiAfterNetifd(t *testing.T) {
+	// Network-only change (e.g. br-lan -> br-lan.1 vlan_filtering transition):
+	// wifi reload must run inside the detached subshell after /etc/init.d/network reload
+	// settles so default-network AP interfaces re-attach to br-lan.
+	_, scNet, err := applyScript([]translate.Op{
+		{Key: "network.d.vlan_filtering", Value: "1"},
+		{Key: "network.lan.device", Value: "br-lan.1"},
+	}, time.Minute, "NET1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rbNet := scNet[strings.Index(scNet, "<<'RB'\n")+7 : strings.Index(scNet, "\nRB\n")]
+	mainNet := scNet[strings.Index(scNet, "\nRB\n"):]
+	wantMain := `(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; ` + wifiReload + `) </dev/null >/dev/null 2>&1 &`
+	wantRB := `(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; iw dev ` + ScanIface + ` del 2>/dev/null || true; wifi) </dev/null >/dev/null 2>&1 &`
+	if !strings.Contains(mainNet, wantMain) {
+		t.Fatalf("network-only apply script missing post-network wifi reload:\n%s", mainNet)
+	}
+	if !strings.Contains(rbNet, wantRB) {
+		t.Fatalf("network-only rollback script missing post-network wifi restart:\n%s", rbNet)
+	}
+
+	// Both wireless and network changed: must NOT run wifi reload before network reload.
+	_, scBoth, err := applyScript([]translate.Op{
+		{Key: "wireless.ap0.ssid", Value: "home"},
+		{Key: "network.lan.device", Value: "br-lan.1"},
+	}, time.Minute, "NET2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainBoth := scBoth[strings.Index(scBoth, "\nRB\n"):]
+	rbBoth := scBoth[strings.Index(scBoth, "<<'RB'\n")+7 : strings.Index(scBoth, "\nRB\n")]
+	if strings.Count(mainBoth, "wifi reload") != 1 || strings.Index(mainBoth, "wifi reload") < strings.Index(mainBoth, "/etc/init.d/network reload") {
+		t.Fatalf("wireless+network apply must run single wifi reload after network reload:\n%s", mainBoth)
+	}
+	if strings.Count(rbBoth, "; wifi)") != 1 || strings.Index(rbBoth, "; wifi)") < strings.Index(rbBoth, "/etc/init.d/network reload") {
+		t.Fatalf("wireless+network rollback must run wifi after network reload:\n%s", rbBoth)
+	}
+
+	// RollbackNow must also wait for network reload before restarting wifi when network was backed up.
+	rbNow := rollbackNowScript("NET3")
+	if !strings.Contains(rbNow, `(trap "" HUP; set +e; sleep 1; /etc/init.d/network reload; sleep 3; wifi) </dev/null >/dev/null 2>&1 &`) {
+		t.Fatalf("RollbackNow missing post-network wifi restart:\n%s", rbNow)
 	}
 }
 
