@@ -3,6 +3,7 @@
 package openwrt
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,5 +215,334 @@ func TestWifiHealthBSS(t *testing.T) {
 		if ok != c.ok || starting != c.starting || !strings.Contains(why, c.why) {
 			t.Errorf("%s: ok=%v starting=%v why=%q, want ok=%v starting=%v why with %q", c.name, ok, starting, why, c.ok, c.starting, c.why)
 		}
+		wantDFSOnly := strings.HasPrefix(c.why, "WLANs waiting on DFS:")
+		if WifiWaitDFSOnly(why) != wantDFSOnly {
+			t.Errorf("%s: WifiWaitDFSOnly(%q) = %v, want %v", c.name, why, WifiWaitDFSOnly(why), wantDFSOnly)
+		}
+	}
+}
+
+func TestWifiHealthMultiBSSDfsAcs(t *testing.T) {
+	status := `{"radio0":{"up":true,"disabled":false,"interfaces":[` +
+		`{"ifname":"phy0-ap0","config":{"mode":"ap"}},` +
+		`{"ifname":"phy0-ap1","config":{"mode":"ap"}}]},` +
+		`"radio1":{"up":true,"disabled":false,"interfaces":[` +
+		`{"ifname":"phy1-ap0","config":{"mode":"ap"}},` +
+		`{"ifname":"phy1-ap1","config":{"mode":"ap"}},` +
+		`{"ifname":"phy1-ap2","config":{"mode":"ap"}}]}}`
+	iwRadio0Up := "phy#0\n\tInterface phy0-ap0\n\t\ttype AP\n\t\tchannel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz\n" +
+		"\tInterface phy0-ap1\n\t\ttype AP\n\t\tchannel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz\n" +
+		"phy#1\n\tInterface phy1-ap0\n\t\ttype AP\n\t\ttxpower 20.00 dBm\n"
+	probe := func(hostapd, iw string) []byte {
+		return []byte(status + "\n=== hostapd\n" + hostapd + "=== iw\n" + iw)
+	}
+	for _, c := range []struct {
+		name         string
+		out          []byte
+		ok, starting bool
+		why          string
+	}{
+		{
+			name:     "primary in DFS with unstarted sibling BSSes waits for CAC",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 DFS\n", iwRadio0Up),
+			ok:       false,
+			starting: true,
+			why:      "WLANs waiting on DFS: [phy1-ap1 (waiting on DFS) phy1-ap2 (waiting on DFS)]",
+		},
+		{
+			name:     "ACS on radio0 with DFS sibling wait on radio1 is not DFS-only",
+			out:      probe("hostapd.phy0-ap0 ACS\nhostapd.phy1-ap0 DFS\n", ""),
+			ok:       false,
+			starting: true,
+			why:      "WLANs still starting: [phy0-ap0 (ACS) phy0-ap1 (waiting on ACS) phy1-ap1 (waiting on DFS) phy1-ap2 (waiting on DFS)]",
+		},
+		{
+			name:     "primary in ACS with unstarted sibling BSSes",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 ACS\n", iwRadio0Up),
+			ok:       false,
+			starting: true,
+			why:      "phy1-ap1 (waiting on ACS)",
+		},
+		{
+			name:     "primary in HT_SCAN with unstarted sibling BSSes",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 HT_SCAN\n", iwRadio0Up),
+			ok:       false,
+			starting: true,
+			why:      "phy1-ap1 (waiting on HT_SCAN)",
+		},
+		{
+			name:     "primary in COUNTRY_UPDATE with unstarted sibling BSSes",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 COUNTRY_UPDATE\n", iwRadio0Up),
+			ok:       false,
+			starting: true,
+			why:      "phy1-ap1 (waiting on COUNTRY_UPDATE)",
+		},
+		{
+			name:     "primary ENABLED with missing sibling BSS still fails",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 ENABLED\n", iwRadio0Up),
+			ok:       false,
+			starting: false,
+			why:      "phy1-ap1 (no channel)",
+		},
+		{
+			name:     "primary in DFS with sibling explicitly DISABLED still fails",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 DFS\nhostapd.phy1-ap1 DISABLED\n", iwRadio0Up),
+			ok:       false,
+			starting: false,
+			why:      "phy1-ap1 (DISABLED)",
+		},
+		{
+			name:     "primary in ACS with sibling explicitly UNINITIALIZED still fails",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy0-ap1 ENABLED\nhostapd.phy1-ap0 ACS\nhostapd.phy1-ap1 UNINITIALIZED\n", iwRadio0Up),
+			ok:       false,
+			starting: false,
+			why:      "phy1-ap1 (UNINITIALIZED)",
+		},
+		{
+			name:     "DFS on radio1 does not mask broken sibling on radio0",
+			out:      probe("hostapd.phy0-ap0 ENABLED\nhostapd.phy1-ap0 DFS\n", "phy#0\n\tInterface phy0-ap0\n\t\ttype AP\n\t\tchannel 6 (2437 MHz)\n"),
+			ok:       false,
+			starting: false,
+			why:      "phy0-ap1 (no channel)",
+		},
+	} {
+		ok, starting, why := wifiHealth(c.out)
+		if ok != c.ok || starting != c.starting || !strings.Contains(why, c.why) {
+			t.Errorf("%s: ok=%v starting=%v why=%q, want ok=%v starting=%v why with %q", c.name, ok, starting, why, c.ok, c.starting, c.why)
+		}
+	}
+}
+
+func TestWifiProbeHostapdCLIFallback(t *testing.T) {
+	// Verify POSIX syntax of wifiProbe.
+	chk := exec.Command("sh", "-n")
+	chk.Stdin = strings.NewReader(wifiProbe)
+	if out, err := chk.CombinedOutput(); err != nil {
+		t.Fatalf("wifiProbe sh -n failed: %v\n%s", err, out)
+	}
+
+	ctrlDir, err := os.MkdirTemp("", "uow-hpcli-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(ctrlDir)
+
+	// Create real UNIX sockets (matching `[ -S "$s" ]`) for global + 3 BSSes.
+	for _, name := range []string{"global", "phy0-ap0", "phy1-ap0", "phy1-ap1"} {
+		ln, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: filepath.Join(ctrlDir, name), Net: "unixgram"})
+		if err != nil {
+			t.Fatalf("listen %s: %v", name, err)
+		}
+		defer ln.Close()
+	}
+
+	binDir := t.TempDir()
+	callsFile := filepath.Join(t.TempDir(), "cli.calls")
+	statusJSON := `{"radio0":{"up":true,"disabled":false,"interfaces":[{"ifname":"phy0-ap0","config":{"mode":"ap"}}]},` +
+		`"radio1":{"up":true,"disabled":false,"interfaces":[{"ifname":"phy1-ap0","config":{"mode":"ap"}},{"ifname":"phy1-ap1","config":{"mode":"ap"}}]}}`
+
+	writeStub := func(name, body string) {
+		p := filepath.Join(binDir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeStub("ubus", `case "$1 $2" in
+  "call network.wireless") printf '%s\n' "$STUB_WIRELESS_STATUS" ;;
+  "list hostapd.*") printf '%s\n' "$STUB_UBUS_LIST" ;;
+  "call hostapd."*) printf '%s\n' "ENABLED" ;;
+esac`)
+	writeStub("jsonfilter", `cat`)
+	writeStub("iw", `printf 'phy#0\n\tInterface phy0-ap0\n\t\ttype AP\n\t\tchannel 6 (2437 MHz)\nphy#1\n\tInterface phy1-ap0\n\t\ttype AP\n\t\tchannel 52 (5260 MHz)\n'`)
+	writeStub("hostapd_cli", `printf '%s\n' "$*" >> "$STUB_CLI_CALLS"
+printf 'state=%s\ncac_time_seconds=60\nchannel=52\n' "$STUB_CLI_STATE"`)
+
+	script := strings.ReplaceAll(wifiProbe, "/var/run/hostapd", ctrlDir)
+
+	runProbe := func(ubusList, cliState string) ([]byte, string) {
+		_ = os.Remove(callsFile)
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = append(os.Environ(),
+			"PATH="+binDir+":"+os.Getenv("PATH"),
+			"STUB_WIRELESS_STATUS="+statusJSON,
+			"STUB_UBUS_LIST="+ubusList,
+			"STUB_CLI_STATE="+cliState,
+			"STUB_CLI_CALLS="+callsFile,
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("wifiProbe failed: %v\n%s", err, out)
+		}
+		calls, _ := os.ReadFile(callsFile)
+		return out, string(calls)
+	}
+
+	// 1. OpenWrt 25.12 DFS CAC: ubus omits all phy1-* objects; hostapd_cli reports DFS.
+	outDFS, callsDFS := runProbe("hostapd.phy0-ap0", "DFS")
+	ok, starting, why := wifiHealth(outDFS)
+	if !ok || starting {
+		t.Fatalf("DFS via hostapd_cli fallback: got ok=%v starting=%v why=%q, want ok=true starting=false", ok, starting, why)
+	}
+	if strings.Contains(callsDFS, "global") || strings.Contains(callsDFS, "phy0-ap0") {
+		t.Fatalf("hostapd_cli must skip global and already-seen ubus interfaces, calls:\n%s", callsDFS)
+	}
+	if !strings.Contains(callsDFS, "-i phy1-ap0 status") || !strings.Contains(callsDFS, "-i phy1-ap1 status") {
+		t.Fatalf("expected hostapd_cli queries for missing phy1-* sockets, calls:\n%s", callsDFS)
+	}
+
+	// 2. OpenWrt 25.12 ACS: ubus omits all phy1-* objects; hostapd_cli reports ACS.
+	outACS, _ := runProbe("hostapd.phy0-ap0", "ACS")
+	ok, starting, why = wifiHealth(outACS)
+	if ok || !starting || !strings.Contains(why, "ACS") {
+		t.Fatalf("ACS via hostapd_cli fallback: got ok=%v starting=%v why=%q, want ok=false starting=true", ok, starting, why)
+	}
+
+	// 3. Steady state: ubus already answers for every BSS -> zero hostapd_cli invocations.
+	outSteady, callsSteady := runProbe("hostapd.phy0-ap0\nhostapd.phy1-ap0\nhostapd.phy1-ap1", "ENABLED")
+	ok, starting, why = wifiHealth(outSteady)
+	if !ok || starting {
+		t.Fatalf("steady state: got ok=%v starting=%v why=%q, want ok=true starting=false", ok, starting, why)
+	}
+	if strings.TrimSpace(callsSteady) != "" {
+		t.Fatalf("expected zero hostapd_cli calls during steady state, got:\n%s", callsSteady)
+	}
+}
+
+func TestHostapdCtrlStateUnixgramAndFallback(t *testing.T) {
+	// Keep ctrlDir path short so unixgram sun_path stays well under 108 bytes.
+	ctrlDir, err := os.MkdirTemp("", "uow-ug-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(ctrlDir)
+
+	type clientMeta struct {
+		mode os.FileMode
+		path string
+	}
+	metaCh := make(chan clientMeta, 16)
+	startFakeSock := func(name, reply string) func() {
+		sockPath := filepath.Join(ctrlDir, name)
+		pc, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: sockPath, Net: "unixgram"})
+		if err != nil {
+			t.Fatalf("listen %s: %v", name, err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			buf := make([]byte, 256)
+			for {
+				n, addr, err := pc.ReadFromUnix(buf)
+				if err != nil {
+					return
+				}
+				if string(buf[:n]) == "STATUS" {
+					if fi, err := os.Stat(addr.Name); err == nil {
+						select {
+						case metaCh <- clientMeta{mode: fi.Mode().Perm(), path: addr.Name}:
+						default:
+						}
+					}
+					_, _ = pc.WriteToUnix([]byte(reply), addr)
+				}
+			}
+		}()
+		return func() {
+			_ = pc.Close()
+			<-done
+		}
+	}
+
+	stopDFS0 := startFakeSock("phy1-ap0", "state=DFS\ncac_time_seconds=60\ncac_time_left_seconds=58\nchannel=52\n")
+	defer stopDFS0()
+	stopACS0 := startFakeSock("phy1-acs0", "state=ACS\nchannel=0\n")
+	defer stopACS0()
+	stopDis := startFakeSock("phy1-dis", "state=DISABLED\n")
+	defer stopDis()
+
+	// Direct unit tests of hostapdCtrlState.
+	if got := hostapdCtrlState(ctrlDir, "phy1-ap0"); got != "DFS" {
+		t.Fatalf("hostapdCtrlState(phy1-ap0) = %q, want DFS", got)
+	}
+	meta := <-metaCh
+	if meta.mode != 0o660 {
+		t.Fatalf("client socket mode = %#o, want 0660 (required for ujail hostapd replies)", meta.mode)
+	}
+	if _, err := os.Stat(meta.path); !os.IsNotExist(err) {
+		t.Fatalf("ephemeral client socket %q was not cleaned up (err=%v)", meta.path, err)
+	}
+	if got := hostapdCtrlState(ctrlDir, "phy1-acs0"); got != "ACS" {
+		t.Fatalf("hostapdCtrlState(phy1-acs0) = %q, want ACS", got)
+	}
+	if got := hostapdCtrlState(ctrlDir, "phy1-dis"); got != "DISABLED" {
+		t.Fatalf("hostapdCtrlState(phy1-dis) = %q, want DISABLED", got)
+	}
+	if got := hostapdCtrlState(ctrlDir, "nonexistent"); got != "" {
+		t.Fatalf("hostapdCtrlState(nonexistent) = %q, want empty", got)
+	}
+	for _, bad := range []string{"", "global", ".", "..", "../phy1-ap0", "a/b"} {
+		if got := hostapdCtrlState(ctrlDir, bad); got != "" {
+			t.Fatalf("hostapdCtrlState(%q) = %q, want empty", bad, got)
+		}
+	}
+
+	// Exact OpenWrt 25.12 4-BSS DFS CAC scenario:
+	// ubus omits ALL phy1-* objects, iw dev lists ONLY phy1-ap0 on ch 52 (no phy1-ap1..ap3).
+	status4BSS := `{"radio0":{"up":true,"disabled":false,"interfaces":[{"ifname":"phy0-ap0","config":{"mode":"ap"}}]},` +
+		`"radio1":{"up":true,"disabled":false,"interfaces":[` +
+		`{"ifname":"phy1-ap0","config":{"mode":"ap"}},` +
+		`{"ifname":"phy1-ap1","config":{"mode":"ap"}},` +
+		`{"ifname":"phy1-ap2","config":{"mode":"ap"}},` +
+		`{"ifname":"phy1-ap3","config":{"mode":"ap"}}]}}`
+	iw4BSS := "phy#0\n\tInterface phy0-ap0\n\t\ttype AP\n\t\tchannel 6 (2437 MHz)\n" +
+		"phy#1\n\tInterface phy1-ap0\n\t\ttype AP\n\t\tchannel 52 (5260 MHz)\n"
+	probeNoUbus := []byte(status4BSS + "\n=== hostapd\nhostapd.phy0-ap0 ENABLED\n=== iw\n" + iw4BSS)
+
+	// Without fallback, reproduces the exact OpenWrt 25.12 false failure.
+	if ok, starting, why := wifiHealthWithFallback(probeNoUbus, nil); ok || starting || !strings.Contains(why, "phy1-ap1 (no channel)") {
+		t.Fatalf("expected failure without socket fallback, got ok=%v starting=%v why=%q", ok, starting, why)
+	}
+
+	// With unixgram socket fallback when only phy1-ap0 has a socket: siblings wait on DFS
+	// (so the retry loop rides out a 60s CAC and judges them instead of confirming immediately).
+	ok, starting, why := wifiHealthWithFallback(probeNoUbus, func(ifname string) string {
+		return hostapdCtrlState(ctrlDir, ifname)
+	})
+	if ok || !starting || !WifiWaitDFSOnly(why) {
+		t.Fatalf("expected DFS-only wait when sibling sockets absent, got ok=%v starting=%v why=%q", ok, starting, why)
+	}
+	// When every BSS socket on the radio reports DFS (OpenWrt 25.12 control sockets),
+	// each BSS has an explicit DFS state.
+	stopDFS1 := startFakeSock("phy1-ap1", "state=DFS\ncac_time_seconds=60\nchannel=52\n")
+	defer stopDFS1()
+	stopDFS2 := startFakeSock("phy1-ap2", "state=DFS\ncac_time_seconds=60\nchannel=52\n")
+	defer stopDFS2()
+	stopDFS3 := startFakeSock("phy1-ap3", "state=DFS\ncac_time_seconds=60\nchannel=52\n")
+	defer stopDFS3()
+	ok, starting, why = wifiHealthWithFallback(probeNoUbus, func(ifname string) string {
+		return hostapdCtrlState(ctrlDir, ifname)
+	})
+	if !ok || starting {
+		t.Fatalf("expected DFS healthy when all BSS sockets report DFS, got ok=%v starting=%v why=%q", ok, starting, why)
+	}
+
+	// With unixgram socket fallback reporting ACS on primary BSS -> starting=true:
+	statusACS := strings.Replace(status4BSS, "phy1-ap0", "phy1-acs0", 1)
+	probeACS := []byte(statusACS + "\n=== hostapd\nhostapd.phy0-ap0 ENABLED\n=== iw\nphy#0\n\tInterface phy0-ap0\n\t\ttype AP\n\t\tchannel 6 (2437 MHz)\n")
+	ok, starting, why = wifiHealthWithFallback(probeACS, func(ifname string) string {
+		return hostapdCtrlState(ctrlDir, ifname)
+	})
+	if ok || !starting || !strings.Contains(why, "ACS") {
+		t.Fatalf("expected ACS starting via unixgram fallback, got ok=%v starting=%v why=%q", ok, starting, why)
+	}
+
+	// Broken sibling socket explicitly reporting DISABLED still fails even while primary is DFS:
+	statusBroken := strings.Replace(status4BSS, "phy1-ap1", "phy1-dis", 1)
+	probeBroken := []byte(statusBroken + "\n=== hostapd\nhostapd.phy0-ap0 ENABLED\n=== iw\n" + iw4BSS)
+	ok, starting, why = wifiHealthWithFallback(probeBroken, func(ifname string) string {
+		return hostapdCtrlState(ctrlDir, ifname)
+	})
+	if ok || starting || !strings.Contains(why, "phy1-dis (DISABLED)") {
+		t.Fatalf("expected DISABLED sibling to fail even during DFS, got ok=%v starting=%v why=%q", ok, starting, why)
 	}
 }

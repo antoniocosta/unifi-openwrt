@@ -211,12 +211,18 @@ are not UCI (nftables, tc, usteer, snmpd, hostapd runtime lists).
    be up (`ubus call network.wireless status`) and each of its AP interfaces
    must be on the air. netifd reports a radio as up once its setup has run,
    also when hostapd then failed to start the WLANs, so hostapd is asked for
-   the state of every BSS (`ubus call hostapd.<ifname> get_status`):
-   `ENABLED` and `DFS` (the radar check before the first beacon, up to 10
-   minutes on some channels) pass. `ACS`, `HT_SCAN`, `COUNTRY_UPDATE` and an
-   interface netifd has no name for yet are "still starting" and get up to a
-   minute more. Any other state fails. An interface hostapd has no answer for
-   must be an AP on a channel in `iw dev`. A
+   the state of every BSS (`ubus call hostapd.<ifname> get_status`, falling
+   back to `/var/run/hostapd/<ifname>` via `hostapd_cli` or, in local mode, a
+   direct `unixgram` `STATUS` query when OpenWrt has not registered the ubus
+   object yet): `ENABLED` and `DFS` (the radar check before the first beacon,
+   up to 10 minutes on some channels) pass. `ACS`, `HT_SCAN`, `COUNTRY_UPDATE`
+   and an interface netifd has no name for yet are "still starting" and get up
+   to 2.5 minutes more. Any other state fails. An interface hostapd has no
+   answer for must be an AP on a channel in `iw dev`, unless another AP BSS on
+   the same radio is in `ACS`/`HT_SCAN`/`COUNTRY_UPDATE` or `DFS` (sibling
+   BSSes are marked still starting so the retry loop rides out a 60 s CAC and
+   judges them once on the air; if only DFS-waiting siblings remain when the
+   tries run out on a 10-minute weather-radar channel, DFS alone is accepted). A
    daemon on the AP must still get a TCP connection to the controller's
    inform port (the radios say nothing about the wired side: A controller
    that sets a static AP to DHCP on a network without a DHCP server leaves
