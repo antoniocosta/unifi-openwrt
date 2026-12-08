@@ -339,6 +339,8 @@ Contributors:
   a TP-Link Deco M5.
 - [@luciust](https://github.com/luciust): Reported and tested a Cisco
   Meraki MR42.
+- [@lujimin](https://github.com/lujimin): Reported that 802.11k stayed
+  off, which led to the `force_11k` option.
 
 Similar projects:
 
