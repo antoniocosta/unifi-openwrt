@@ -84,7 +84,8 @@ device.
    can resolve it. Other options in the file: `hostname`, `profile_caps`,
    `locate_beep`, `mesh_uplink`,
    `ssh_port` (adoption SSH responder, default 2222), `hw_caps`,
-   `inform_every`, `led_idle`, `uplink_port` (the port that is always the
+   `inform_every`, `led_idle`, `force_11k` (802.11k on for every WLAN, see
+   [What works](#what-works)), `uplink_port` (the port that is always the
    uplink, e.g. `wan`; VLANs are tagged on it too), `console` (one more address that may adopt over SSH;
    the controller in the inform URL always may), `ft_relay` (fast roaming
    with UniFi APs, on by default) and `ft_verbose`.
@@ -137,7 +138,7 @@ Tested live on the OnHub unless marked otherwise (see [Tested devices](#tested-d
 | WLANs: SSID, password, WPA2, WPA3, WPA2/WPA3, PMF, hidden, client isolation, U-APSD, DTIM | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works (WPA3-only untested live) |
 | WPA-Enterprise (RADIUS), Enhanced Open (OWE), WEP, private pre-shared keys | <img src="docs/images/no.svg" alt="✕" width="16" height="16"> Not built: Such a WLAN is left off, never opened with other security |
 | MAC filter (allow / deny) | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works |
-| 802.11k, 802.11v | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works; needs the full `wpad`. The neighbour list is built from the AP's own scans: Its own other-band BSSes and the same SSID on other APs of the LAN, genuine UniFi APs included |
+| 802.11k, 802.11v | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works; needs the full `wpad`. The controller has no switch for 802.11k and leaves it off: Set `option force_11k '1'` in `/etc/config/unifi-openwrt` to turn it on for every WLAN. The neighbour list is built from the AP's own scans: Its own other-band BSSes and the same SSID on other APs of the LAN, genuine UniFi APs included |
 | 802.11r (fast transition) | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works, also between this AP and genuine UniFi APs, in both directions: The daemon relays the key exchange between the two and speaks UniFi's roam announcements. Tested with a WPA3 client against a UniFi Express 7 (120 to 150 ms per roam). The Wi-Fi configuration stays stock, so the Wi-Fi also starts without the daemon. Each key type (WPA2, WPA3) gets fast roaming only if the WLAN's other APs offer it too; see [internals](docs/internals.md#80211r-fast-roaming-with-unifi-aps) |
 | Band steering | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works (usteer, local mode) |
 | Roaming Assistant | <img src="docs/images/partial.svg" alt="△" width="16" height="16"> Built, **untested live**: 802.11v BSS transition requests to weak clients that support them, never a disconnect; needs the full `wpad` |

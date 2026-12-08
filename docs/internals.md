@@ -276,7 +276,7 @@ A requested feature the AP lacks is left off and noted ("clamped").
 | `wireless.N` + `aaa.N` (one per radio x WLAN) | a `wifi-iface` per radio: `ssid`, `hidden`, `isolate` (`l2_isolation`), `uapsd`, `dtim_period`, `disabled`, `network`. Matched to an existing interface by SSID and radio, else created as `unifi_<radio>_<N>` |
 | `aaa.N.wpa`, `wpa.key.N.mgmt`, `wpa3.support`, `wpa3.transition`, `pmf.*` | `encryption` (`psk2+ccmp`, `sae`, `sae-mixed`, ...), `ieee80211w`, `key`. A WPA2/WPA3 WLAN arrives as `mgmt=SAE` plus `wpa3.transition=enabled` |
 | key management | `hostapd_bss_options wpa_key_mgmt=SAE WPA-PSK` (+ `FT-SAE FT-PSK` with 802.11r). OpenWrt adds `WPA-PSK-SHA256` whenever PMF is optional; a UAP does not, and some older Apple clients skip a BSS that offers it |
-| `aaa.N.ft.status`, `11k.status`, `bss_transition` | `ieee80211r`, `ieee80211k`, `bss_transition` (if the probe allows) |
+| `aaa.N.ft.status`, `11k.status`, `bss_transition` | `ieee80211r`, `ieee80211k`, `bss_transition` (if the probe allows). `11k.status` follows the WLAN's `rrm_enabled`, which the controller's UI does not offer: `-force-11k` (UCI `force_11k`) sets `ieee80211k 1` on every WLAN anyway |
 | `macacl.N.*` (keyed by VAP devname) | `macfilter allow/deny` + `maclist`; no filter = options deleted (OpenWrt rejects `macfilter disable`). A plan with nothing but MAC filter changes is applied in the running hostapd (`deny_acl`/`accept_acl`, and the `/var/run/hostapd-<if>.maclist` file) without a Wi-Fi reload: only clients the change denies are disconnected, and blocked clients stay on the deny list. A switch to or from allow, a plan with other changes, a missing `hostapd_cli`, or a list that does not read back as wanted reloads as before. After a live change UCI is committed but netifd's memory is not, and netifd restarts a BSS on a reload only if its config differs from what it last loaded. So after every apply that is not live, after a rollback, and once at start, the daemon also brings hostapd's lists in line with UCI the same way (no restart). Otherwise a later reload could leave a BSS running with older lists. |
 | `wireless.N.minrate_data`, `beacon_rate`, `mgmt_rate`, `minrate_cck_rates` | radio `supported_rates` / `basic_rate`, only when every WLAN on the radio raised its minimum (OpenWrt applies rates per radio; per-BSS beacon rates need driver support). A 2.4 GHz radio with a WLAN on the default rates gets `legacy_rates 1`: the controller's default has the 802.11b rates and OpenWrt's leaves them out |
 | `wireless.N.schedule_*` | AP-side cron script `/etc/unifi-openwrt/schedule.sh` that flips the interface; the controller does not toggle scheduled WLANs itself |
@@ -920,7 +920,7 @@ survey data only for channel 1 and the channel in use.
 ### 802.11k neighbour list
 
 UniFi has no central steering: Each AP applies what system_cfg says. With a
-WLAN's 802.11k on (`aaa.N.11k.status=enabled` -> `ieee80211k 1`), hostapd's
+WLAN's 802.11k on (`aaa.N.11k.status=enabled` or `-force-11k` -> `ieee80211k 1`), hostapd's
 neighbour list still holds only itself. The daemon adds sibling BSSes from
 its scans (same SSID, matched to a LAN device as above, remembered for an
 hour) and its own BSS of the same SSID on the other band, with

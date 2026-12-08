@@ -25,6 +25,8 @@ start_service() {
 	config_get inform_every main inform_every 0
 	config_get led_idle main led_idle ''
 	config_get uplink_port main uplink_port ''
+	local force_11k
+	config_get_bool force_11k main force_11k 0
 	local ft_relay ft_verbose
 	config_get_bool ft_relay main ft_relay 1
 	config_get_bool ft_verbose main ft_verbose 0
@@ -44,6 +46,7 @@ start_service() {
 	[ -n "$led_idle" ] && procd_append_param command -led-idle "$led_idle"
 	[ -n "$console" ] && procd_append_param command -console "$console"
 	[ -n "$uplink_port" ] && procd_append_param command -uplink-port "$uplink_port"
+	[ "$force_11k" = 1 ] && procd_append_param command -force-11k
 	[ "$ft_relay" = 0 ] && procd_append_param command -ft-relay=false
 	[ "$ft_verbose" = 1 ] && procd_append_param command -ft-verbose
 	procd_set_param respawn 3600 10 0

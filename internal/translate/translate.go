@@ -122,6 +122,11 @@ type Features struct {
 	APAddr     string // address the daemon reaches the AP on (static IPs must keep it)
 	UplinkPort string // explicit uplink port (-uplink-port) for tagged VLAN bridges; empty = first br-lan port
 	K, V, R    bool
+	// Force11k: 802.11k on for every WLAN, whatever the controller sends
+	// (-force-11k). The controller's WLAN field rrm_enabled has no switch
+	// in its UI, so system_cfg says 11k.status=disabled unless it was set
+	// through the API. Still needs K.
+	Force11k bool
 	// Phys: the radio names we report to the controller and their band
 	// ("wifi0" -> "2g"). When set, system_cfg radios with other names are
 	// ignored (the controller can remember radios that do not exist).
@@ -325,7 +330,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 			on, ok    bool
 		}{
 			{"ieee80211r", "802.11r (fast roaming)", cfg[a+"ft.status"] == "enabled", f.R},
-			{"ieee80211k", "802.11k", cfg[a+"11k.status"] == "enabled", f.K},
+			{"ieee80211k", "802.11k", cfg[a+"11k.status"] == "enabled" || f.Force11k, f.K},
 			{"bss_transition", "802.11v (BSS transition)", cfg[a+"bss_transition"] == "enabled", f.V},
 		} {
 			if x.on && !x.ok {

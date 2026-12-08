@@ -29,6 +29,10 @@ config unifi 'main'
 	# is behind, else the first lan port with link). WLANs on a VLAN are tagged
 	# on this port too (empty = the first port of br-lan).
 	option uplink_port ''
+	# 1 = 802.11k (neighbour reports) on for every WLAN, also when the
+	# controller leaves it off: its UI has no switch for 802.11k. Needs the
+	# full wpad
+	option force_11k '0'
 	# extra source IP allowed to adopt over SSH; the controller in inform_url is
 	# always allowed, so this is only needed when another host does the SSH
 	#option console '192.168.1.1'

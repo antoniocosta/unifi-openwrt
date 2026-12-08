@@ -528,3 +528,32 @@ macacl.1.acl.status=enabled
 		}
 	}
 }
+
+// The controller's UI has no 802.11k switch: -force-11k turns it on for a
+// WLAN the controller sends as disabled, only on a hostapd that has it.
+func TestForce11k(t *testing.T) {
+	c := cfg + "aaa.1.11k.status=disabled\n"
+	for name, tc := range map[string]struct {
+		f    Features
+		want string
+	}{
+		"off by default":     {Features{K: true}, ""},
+		"forced":             {Features{K: true, Force11k: true}, "1"},
+		"forced, no hostapd": {Features{Force11k: true}, ""},
+		"controller enabled": {Features{K: true}, "1"},
+	} {
+		in := c
+		if name == "controller enabled" {
+			in = cfg + "aaa.1.11k.status=enabled\n"
+		}
+		got := ""
+		for _, op := range Plan(ParseCfg(in), ParseUCI(cur), tc.f).Ops {
+			if op.Key == "wireless.ap0.ieee80211k" && !op.Del {
+				got = op.Value
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: ieee80211k = %q, want %q", name, got, tc.want)
+		}
+	}
+}
