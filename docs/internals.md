@@ -398,6 +398,18 @@ sysfs). Virtual ones (`miireg` on the Linksys MX4300, tunnels, VLAN devices)
 have no `device` link and are left out. An `eth0` that is a jack of its own,
 as on an AP without a switch, is a port.
 
+On legacy swconfig boards the collector reads the switch port roles and
+physical indexes from `/etc/board.json` and the live link and MIB data from
+`swconfig`. Only external LAN/WAN jacks are reported; CPU/internal ports
+are hidden. If board metadata or live port readings are incomplete, the
+original Linux interface collection remains in use. The hardware ARL
+table supplies learned addresses and can identify the gateway's jack.
+Wired addresses are reported only with a known uplink and on ports with a
+single untagged VLAN; the ARL does not reliably supply VLAN or age.
+LLDP on the shared CPU interface can be matched to a jack when the
+neighbour chassis MAC is learned unambiguously there. This is read-only
+monitoring, not legacy switch configuration or VLAN provisioning.
+
 `if_table[0]` (`eth0`, with `num_port`) and `port_table` (port 1 = the
 uplink port, then the others: `media`, `speed`, `full_duplex`, `up`,
 `is_uplink`, counters). The controller builds `ethernet_table` from these and

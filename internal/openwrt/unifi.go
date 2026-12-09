@@ -124,6 +124,9 @@ func (s *Snapshot) Fields(prev *Snapshot, info CfgInfo, caps map[string]RadioCap
 			if !uplink && p.BridgePort > 0 {
 				row["mac_table"] = s.portMACs(p.BridgePort)
 			}
+			if !uplink && p.Switch != "" && s.switchUplinkKnown() {
+				row["mac_table"] = s.switchMACRows(p)
+			}
 			rows = append(rows, row)
 		}
 		if rear {
@@ -135,11 +138,15 @@ func (s *Snapshot) Fields(prev *Snapshot, info CfgInfo, caps map[string]RadioCap
 		// above. A neighbour on anything else (a bridge, a VLAN) is left out.
 		var lldp []map[string]any
 		for _, n := range s.LLDP {
+			local := n.Port
+			if p := s.switchLLDPPort(n); p != nil {
+				local = p.Name
+			}
 			for _, row := range rows {
-				if row["ifname"] != n.Port {
+				if row["ifname"] != local {
 					continue
 				}
-				e := map[string]any{"local_port_idx": row["port_idx"], "local_port_name": n.Port, "is_wired": true,
+				e := map[string]any{"local_port_idx": row["port_idx"], "local_port_name": local, "is_wired": true,
 					"chassis_id": n.ChassisID, "port_id": n.PortID}
 				if n.ChassisDes != "" {
 					e["chassis_descr"] = n.ChassisDes
@@ -451,6 +458,9 @@ func (s *Snapshot) gatewayPort() *Port {
 		if ip != s.Gateway {
 			continue
 		}
+		if p := s.switchMACPort(mac); p != nil {
+			return p
+		}
 		for _, e := range s.FDB {
 			if e.MAC != mac || e.Local {
 				continue
@@ -499,7 +509,7 @@ func (s *Snapshot) physPorts() []Port {
 	}
 	for i := range s.Ports {
 		p := &s.Ports[i]
-		if p == up || p.MAC == "" || strings.HasPrefix(p.Name, "teql") {
+		if p == up || (p.MAC == "" && p.Switch == "") || strings.HasPrefix(p.Name, "teql") {
 			continue
 		}
 		out = append(out, *p)
