@@ -150,6 +150,13 @@ if command -v swconfig >/dev/null 2>&1; then
     echo "=== swconfig $sw"
     swconfig dev "$sw" show 2>/dev/null | awk '/^[[:space:]]*(Port [0-9]+:|VLAN [0-9]+:|link:|pvid:|vid:|ports:|RxGoodByte[[:space:]]*:|TxByte[[:space:]]*:|arl_table:)/'
   done
+  # The VLAN of a wired client: the bridge port (<cpu>.<vid>) it was learned on.
+  for f in /sys/class/net/*/brforward; do
+    [ -e "$f" ] || continue
+    b=${f%/brforward}; b=${b##*/}
+    echo "=== brif $b"; for i in /sys/class/net/$b/brif/*; do [ -e "$i/port_no" ] && printf '%s %s\n' "$(cat "$i/port_no")" "${i##*/}"; done
+    echo "=== brfdb $b"; hexdump -v -e '6/1 "%02x" 1/1 " %u" 1/1 " %u" 1/4 " %u" 1/1 " %u" 3/1 "" "\n"' "$f" 2>/dev/null
+  done
 fi
 echo "=== lldp"; lldpctl -f json0 2>/dev/null || true
 echo "=== lan"; ip -4 addr show br-lan; cat /sys/class/net/br-lan/address
@@ -259,6 +266,8 @@ type Port struct {
 	SwitchMACs       []string // learned addresses; age and VLAN are not exported by all drivers
 	SwitchVLAN       int      // sole untagged VLAN, zero if ambiguous
 	SwitchCPU        []string // Linux interfaces facing the hardware switch
+	// SwitchMACVLAN: the VLAN of a learned address, from the bridge FDB of <cpu>.<vid>
+	SwitchMACVLAN map[string]int
 }
 
 // sortVAPs puts a radio's AP interfaces before its uplink (client)

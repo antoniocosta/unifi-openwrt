@@ -404,8 +404,13 @@ physical indexes from `/etc/board.json` and the live link and MIB data from
 are hidden. If board metadata or live port readings are incomplete, the
 original Linux interface collection remains in use. The hardware ARL
 table supplies learned addresses and can identify the gateway's jack.
-Wired addresses are reported only with a known uplink and on ports with a
-single untagged VLAN; the ARL does not reliably supply VLAN or age.
+Wired addresses are reported only with a known uplink. The ARL does not
+reliably supply VLAN or age: On a jack with a single untagged VLAN every
+address gets that VLAN. On a trunk an address gets the VLAN of the Linux
+bridge port (`<cpu>.<vid>`) it was learned on, read from the bridges'
+forwarding databases, and only if the jack is a member of that VLAN. A
+trunk address no bridge has learned is left out rather than given a guessed
+VLAN.
 LLDP on the shared CPU interface can be matched to a jack when the
 neighbour chassis MAC is learned unambiguously there. This is read-only
 monitoring, not legacy switch configuration or VLAN provisioning.

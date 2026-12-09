@@ -161,3 +161,57 @@ func TestLegacySwitchSharedLLDP(t *testing.T) {
 		t.Fatalf("shared-interface LLDP = %+v", rows)
 	}
 }
+
+// A trunk jack (untagged PVID 90, tagged VLAN 1) gets its wired clients with
+// the VLAN of the bridge port <cpu>.<vid> each was learned on. Addresses on a
+// VLAN the jack is not a member of, or that no bridge has learned, are left out.
+func TestLegacySwitchTrunkClients(t *testing.T) {
+	trunk := strings.NewReplacer(
+		"Port 2: MAC 02:00:00:00:00:04\nPort 2: MAC 02:00:00:00:00:04",
+		"Port 2: MAC 02:00:00:00:00:04\nPort 2: MAC 02:00:00:00:00:06\nPort 2: MAC 02:00:00:00:00:07\nPort 2: MAC a4:b1:c2:d3:e4:f5",
+		" pvid: 1\n link: port:2", " pvid: 90\n link: port:2",
+		" ports: 0t 1 2 3 4 5", " ports: 0t 1 2t 3 4 5\nVLAN 2:\n vid: 10\n ports: 0t 1t\nVLAN 3:\n vid: 90\n ports: 0t 1t 2",
+		"=== lldp", `=== brif br-lan
+0x1 eth0.1
+0x2 wlan0
+=== brfdb br-lan
+020000000001 1 0 100 0
+020000000007 1 0 300 0
+=== brif br-vlan10
+0x1 eth0.10
+=== brfdb br-vlan10
+020000000006 1 0 200 0
+=== brif br-vlan90
+0x1 eth0.90
+=== brfdb br-vlan90
+020000000004 1 0 150 0
+020000000007 1 0 900 0
+=== lldp`,
+	).Replace(legacySwitchFixture)
+	scrubbed := Scrub([]byte(trunk))
+	if strings.Contains(strings.ToLower(string(scrubbed)), "a4b1c2d3e4f5") || strings.Contains(strings.ToLower(string(scrubbed)), "a4:b1:c2") {
+		t.Fatal("bridge FDB or ARL address left in the dump")
+	}
+	for _, data := range [][]byte{[]byte(trunk), scrubbed} {
+		s, err := Parse(data, time.Time{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.RearUplink = 5
+		lan1 := s.Ports[0]
+		if lan1.Name != "lan1" || lan1.SwitchVLAN != 0 {
+			t.Fatalf("lan1 = %+v", lan1)
+		}
+		rows := s.Fields(nil, CfgInfo{}, nil)["port_table"].([]map[string]any)
+		clients := rows[0]["mac_table"].([]map[string]any)
+		vlans := map[any]int{}
+		for _, c := range clients {
+			vlans[c["vlan"]]++
+		}
+		// .04 on VLAN 90, .07 on VLAN 1 (youngest entry), .06 only on VLAN 10
+		// (not a member), the unseen address not at all.
+		if len(clients) != 2 || vlans[90] != 1 || vlans[1] != 1 {
+			t.Fatalf("trunk clients = %+v", clients)
+		}
+	}
+}

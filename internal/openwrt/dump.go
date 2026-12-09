@@ -71,7 +71,7 @@ func Scrub(out []byte) []byte {
 		switch {
 		case dumpJSON[kind]:
 			b.Write(s.json(kind, body))
-		case kind == "fdb":
+		case kind == "fdb" || kind == "brfdb":
 			b.WriteString(s.fdb(string(body)))
 		default:
 			b.WriteString(s.text(string(body)))

@@ -45,10 +45,12 @@ func withLegacySwitches(native []Port, secs *secMap) []Port {
 		b := boards[name]
 		r := parseSwitchReading(secs.get("swconfig " + name))
 		var cpu []string
+		var cpuNums []int
 		var external []switchBoardPort
 		for _, p := range b.Ports {
 			if p.Device != "" {
 				cpu = append(cpu, p.Device)
+				cpuNums = append(cpuNums, p.Num)
 			} else if p.Role == "lan" || p.Role == "wan" {
 				external = append(external, p)
 			}
@@ -68,6 +70,7 @@ func withLegacySwitches(native []Port, secs *secMap) []Port {
 			}
 			return a.Num < z.Num
 		})
+		learned := bridgeVLANs(secs, cpu, cpuUntagged(r, cpuNums))
 		var ports []Port
 		used := map[int]bool{}
 		for _, bport := range external {
@@ -84,10 +87,25 @@ func withLegacySwitches(native []Port, secs *secMap) []Port {
 			} else if bport.Role == "lan" {
 				p.Name += strconv.Itoa(bport.Num)
 			}
-			// ARL has no per-address VLAN. Attribute addresses only when
-			// the jack belongs solely to its untagged PVID.
-			if vs := r.vlans[bport.Num]; len(vs) == 1 && vs[0] > 0 && vs[0] == r.pvid[bport.Num] {
+			// ARL has no per-address VLAN. A jack that belongs solely to
+			// its untagged PVID gives every address that VLAN. On a trunk an
+			// address gets the VLAN of the bridge port <cpu>.<vid> it was
+			// learned on, if the jack is a member of that VLAN.
+			vs := r.vlans[bport.Num]
+			if len(vs) == 1 && vs[0] > 0 && vs[0] == r.pvid[bport.Num] {
 				p.SwitchVLAN = vs[0]
+			}
+			member := map[int]bool{}
+			for _, v := range vs {
+				member[abs(v)] = true
+			}
+			for _, mac := range p.SwitchMACs {
+				if e, ok := learned[mac]; ok && member[e.vid] {
+					if p.SwitchMACVLAN == nil {
+						p.SwitchMACVLAN = map[string]int{}
+					}
+					p.SwitchMACVLAN[mac] = e.vid
+				}
 			}
 			ports = append(ports, p)
 		}
@@ -120,6 +138,78 @@ func withLegacySwitches(native []Port, secs *secMap) []Port {
 		result = append(result, p)
 	}
 	return result
+}
+
+type bridgeVLAN struct {
+	vid int
+	age int64
+}
+
+// bridgeVLANs: the VLAN of each address the Linux bridges learned on a CPU
+// facing VLAN device (<cpu>.<vid>, or <cpu> itself for the CPU's untagged
+// VLAN). The youngest entry wins when an address is on more than one VLAN.
+func bridgeVLANs(secs *secMap, cpu []string, untagged int) map[string]bridgeVLAN {
+	out := map[string]bridgeVLAN{}
+	for _, name := range secs.order {
+		br, ok := strings.CutPrefix(name, "brif ")
+		if !ok {
+			continue
+		}
+		vid := map[int]int{} // bridge port number -> VLAN
+		for _, line := range strings.Split(string(secs.get(name)), "\n") {
+			f := strings.Fields(line)
+			if len(f) != 2 {
+				continue
+			}
+			n, err := strconv.ParseInt(f[0], 0, 32)
+			if err != nil {
+				continue
+			}
+			for _, c := range cpu {
+				if f[1] == c && untagged > 0 {
+					vid[int(n)] = untagged
+				} else if v, ok := strings.CutPrefix(f[1], c+"."); ok {
+					if id, err := strconv.Atoi(v); err == nil && id > 0 && id < 4095 {
+						vid[int(n)] = id
+					}
+				}
+			}
+		}
+		for _, e := range parseFDB(secs.get("brfdb " + br)) {
+			v := vid[e.Port]
+			if v == 0 || e.Local {
+				continue
+			}
+			if old, ok := out[e.MAC]; ok && old.age <= e.Age {
+				continue
+			}
+			out[e.MAC] = bridgeVLAN{v, e.Age}
+		}
+	}
+	return out
+}
+
+// cpuUntagged: the one VLAN in which a CPU port is untagged, zero otherwise.
+func cpuUntagged(r switchReading, nums []int) int {
+	found := 0
+	for _, n := range nums {
+		for _, v := range r.vlans[n] {
+			if v > 0 {
+				if found != 0 && found != v {
+					return 0
+				}
+				found = v
+			}
+		}
+	}
+	return found
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func parseSwitchReading(b []byte) switchReading {
@@ -235,7 +325,7 @@ func (s *Snapshot) switchMACPort(mac string) *Port {
 
 func (s *Snapshot) switchMACRows(p Port) []map[string]any {
 	rows := []map[string]any{}
-	if !p.Up || p.SwitchVLAN <= 0 {
+	if !p.Up {
 		return rows
 	}
 	seen := map[string]bool{}
@@ -247,11 +337,18 @@ func (s *Snapshot) switchMACRows(p Port) []map[string]any {
 		if s.station(mac) != nil {
 			continue
 		}
+		vlan := p.SwitchMACVLAN[mac]
+		if vlan == 0 {
+			vlan = p.SwitchVLAN
+		}
+		if vlan <= 0 {
+			continue // trunk address the bridges have not seen: VLAN unknown
+		}
 		q := s.switchMACPort(mac)
 		if q == nil || q.Name != p.Name {
 			continue
 		}
-		rows = append(rows, map[string]any{"mac": mac, "age": int64(0), "vlan": p.SwitchVLAN, "static": false})
+		rows = append(rows, map[string]any{"mac": mac, "age": int64(0), "vlan": vlan, "static": false})
 	}
 	return rows
 }
