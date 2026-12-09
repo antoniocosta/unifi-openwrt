@@ -5,6 +5,7 @@ package ftrelay
 import (
 	"bytes"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -204,5 +205,75 @@ func TestParseEvent(t *testing.T) {
 		if _, _, _, ok := ParseEvent(l); ok {
 			t.Errorf("accepted %q", l)
 		}
+	}
+}
+
+func TestParseBridgeVLANIface(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		base string
+		vid  uint16
+		ok   bool
+	}{
+		{"br-lan.1", "br-lan", 1, true},
+		{"br-lan.4094", "br-lan", 4094, true},
+		{"br-lan", "", 0, false},
+		{"br-lan.0", "", 0, false},
+		{"br-lan.4095", "", 0, false},
+		{"br-lan.01", "", 0, false},
+		{"br-lan.foo", "", 0, false},
+		{".1", "", 0, false},
+	} {
+		base, vid, ok := parseBridgeVLANIface(tc.in)
+		if base != tc.base || vid != tc.vid || ok != tc.ok {
+			t.Errorf("parseBridgeVLANIface(%q) = (%q, %d, %v), want (%q, %d, %v)", tc.in, base, vid, ok, tc.base, tc.vid, tc.ok)
+		}
+	}
+}
+
+func TestParseHostapdBridgeVLANFTIface(t *testing.T) {
+	conf := `interface=phy0-ap0
+bssid=02:aa:aa:aa:aa:01
+bridge=br-lan
+ft_iface=br-lan.1
+r0kh=ff:ff:ff:ff:ff:ff * 00112233445566778899aabbccddeeff
+r1kh=00:00:00:00:00:00 00:00:00:00:00:00 00112233445566778899aabbccddeeff
+mobility_domain=a1b2
+`
+	got := ParseHostapd(conf)
+	if len(got) != 1 || got[0].Bridge != "br-lan.1" {
+		t.Fatalf("ParseHostapd(ft_iface=br-lan.1) = %+v, want Bridge=br-lan.1", got)
+	}
+}
+
+func TestBridgeVLANBody(t *testing.T) {
+	body := bridgeVLANBody(7, 1)
+	// 16-byte ifinfomsg + 4-byte IFLA_AF_SPEC header + 8-byte IFLA_BRIDGE_FLAGS + 8-byte IFLA_BRIDGE_VLAN_INFO = 36 bytes.
+	if len(body) != 36 {
+		t.Fatalf("len(bridgeVLANBody) = %d, want 36", len(body))
+	}
+	if body[0] != syscall.AF_BRIDGE {
+		t.Errorf("ifi_family = %d, want AF_BRIDGE (%d)", body[0], syscall.AF_BRIDGE)
+	}
+	if got := ne.Uint32(body[4:8]); got != 7 {
+		t.Errorf("ifi_index = %d, want 7", got)
+	}
+	if got := ne.Uint16(body[18:20]); got != iflaAfSpec|nlaNested {
+		t.Errorf("outer attr type = %#x, want %#x", got, iflaAfSpec|nlaNested)
+	}
+	if got := ne.Uint16(body[22:24]); got != iflaBridgeFlags {
+		t.Errorf("flags attr type = %d, want %d", got, iflaBridgeFlags)
+	}
+	if got := ne.Uint16(body[24:26]); got != bridgeFlagsMaster {
+		t.Errorf("bridge flags = %d, want %d", got, bridgeFlagsMaster)
+	}
+	if got := ne.Uint16(body[30:32]); got != iflaBridgeVlanInfo {
+		t.Errorf("vlan attr type = %d, want %d", got, iflaBridgeVlanInfo)
+	}
+	if got := ne.Uint16(body[32:34]); got != bridgeVlanInfoPVID|bridgeVlanInfoUntag {
+		t.Errorf("vlan flags = %#x, want %#x", got, bridgeVlanInfoPVID|bridgeVlanInfoUntag)
+	}
+	if got := ne.Uint16(body[34:36]); got != 1 {
+		t.Errorf("vid = %d, want 1", got)
 	}
 }

@@ -204,9 +204,12 @@ are not UCI (nftables, tc, usteer, snmpd, hostapd runtime lists).
    daemon only logs the plan.
 3. **Apply with rollback.** Operations go to `uci batch` on stdin (never in
    a command line), then `uci commit` and a reload of the touched service
-   (`wifi reload`, network reload detached, system reload). Before that the
-   daemon backs up the touched packages and starts an on-AP timer that
-   restores them after 5 minutes unless confirmed.
+   (`wifi reload`, network reload detached — followed by `wifi reload` once
+   `netifd` settles when `vlan_filtering` or `network.lan.device` changes so
+   AP interfaces re-attach to rebuilt bridges such as `br-lan` / `br-lan.1` —
+   and system reload). Before that the daemon backs up the touched packages
+   and starts an on-AP timer that restores them after 5 minutes unless
+   confirmed.
 4. **Health check.** 20 s later: Every enabled radio that has interfaces must
    be up (`ubus call network.wireless status`) and each of its AP interfaces
    must be on the air. netifd reports a radio as up once its setup has run,
@@ -430,7 +433,15 @@ when the model has the `ACCESS_POINT_SWITCH` feature (`XCfthFC.isSwitch`):
 The in-wall models (U6-IW, U6-Enterprise-IW, AC-IW, ...) do, the AC Pro
 does not. For those it walks each non-uplink port (`lTGxQKc`) and lists the
 MACs as wired clients on that port; a network matches a row by `vlan`
-(default 1). The FDB carries no VLAN, so every row says 1, the untagged LAN.
+(default 1). The `brforward` FDB carries no VLAN, so each row carries the
+port's native VLAN from `switch.port.<idx>.pvid` when `switch.status=enabled`
+and `switch.vlan.status=enabled`, or `1` otherwise.
+
+On DSA switches, per-port `rx_bytes`/`tx_bytes` are read from
+`/sys/class/net/<port>/statistics/`, which only counts frames that cross the
+CPU port; traffic forwarded directly between switch ports in hardware
+(including `bridge-vlan` ports) is only counted in the switch's hardware MIB
+counters (`ethtool -S`).
 
 `lldp_table` holds the LLDP neighbours when the optional `lldpd` runs on the
 AP (`lldpctl -f json0`; the older keyed `-f json` form is read too): Per
@@ -803,19 +814,54 @@ port list.
 
 - `network.uowvlan<vid>`: A bridge device `br-uow<vid>` with port
   `<port>.<vid>` (an 802.1Q device on the cable port: `-uplink-port` when
-  set, else the first `br-lan` port). `br-lan`
-  is not changed: A VLAN device on a DSA port in a bridge without VLAN
-  filtering receives the tagged frames.
+  set, else the first `br-lan` port). `br-lan` is not changed for Wi-Fi-only
+  VLANs: A VLAN device on a DSA port in a bridge without VLAN filtering
+  receives the tagged frames.
 - `network.uow<vid>`: Interface on that bridge, `proto none`: No address and
   no DHCP, DNS or RA from the AP.
 - The WLAN's wifi-ifaces get `network uow<vid>`.
-- `uow*` sections are deleted again when the VLAN goes away.
+- Switch-port management activates only when the uplink port is known from
+  `-uplink-port` or the gateway's `br-lan` FDB entry (the daemon caches the
+  last known port while the gateway is absent from ARP/FDB, and never acts on
+  the `lan*` fallback guess).
+- Disabled downlink ports (`switch.port.<p>.status=disabled` or
+  `switch.port.<p>.opmode=disabled`) are removed from `br-lan` even when
+  `switch.status` is not enabled, and recorded in `br-lan`'s
+  `uow_removed_ports` UCI list option so they commit and roll back with
+  `/etc/config/network`. Only ports recorded there (or left in legacy
+  `uowvlan*` bridges) are restored to `br-lan` when no longer disabled,
+  unless referenced elsewhere in UCI.
+- When `switch.status=enabled`, `switch.vlan.status=enabled`, and at least
+  one active downlink port carries a non-1 VLAN or is excluded from VLAN 1,
+  `br-lan` switches to OpenWrt `bridge-vlan` (`vlan_filtering=1`) and
+  `network.lan` uses `br-lan.1` so DSA switches (such as `qca8k`) keep all
+  ports in one hardware bridge rather than splitting ports across separate
+  non-VLAN-filtering bridges. Per-VLAN `network.uowbv<vid>` (`bridge-vlan`)
+  sections configure `<uplink>:u*` on VLAN 1, `<uplink>:t` on tagged VLANs,
+  and `<ifname>:u*` / `<ifname>:t` on downlink ports; Wi-Fi VLAN bridges
+  (`br-uow<vid>`) attach to `br-lan.<vid>` while wired-only VLANs are
+  hardware-switched inside `br-lan`. If `br-lan` already has non-`uow`
+  `bridge-vlan` sections or another UCI section uses `br-lan` directly,
+  `bridge-vlan` management is skipped with a note (while preserving
+  `br-lan.<vid>` Wi-Fi VLAN ports if `vlan_filtering=1` is already active).
+  The known uplink port is never removed from `br-lan` or VLAN 1.
+- `uow*` (`uow<vid>`, `uowvlan<vid>`, `uowbv<vid>`) sections are deleted
+  again when the VLAN goes away, and disabling `switch.vlan.status` or
+  returning all downlink ports to VLAN 1 reverts `br-lan` (`vlan_filtering`
+  removed, `network.lan` back on `br-lan`, Wi-Fi bridges back on
+  `<port>.<vid>`).
 
 ### Not built
 
 - VLAN on the mesh uplink (`vwireap<N>.<vid>`).
 - VLAN on a secondary cable port (`eth1.<vid>`).
 - Per-client VLANs from RADIUS.
+- Tagged VLAN 1 on downlink ports (kept untagged on `br-lan` with a note).
+- Older OpenWrt releases that use legacy `network.lan.ifname='br-lan'` or
+  `swconfig` instead of DSA `bridge-vlan` (skipped with a note).
+- Older UniFi Network controller versions that do not emit the
+  `switch.vlan.*` / `switch.port.*` `system_cfg` keys verified on Network
+  11.0.99.
 
 ## Guest WLANs and the guest portal
 
@@ -1011,9 +1057,13 @@ WLAN's network (`ft_iface`, OpenWrt's default).
   floods nothing into that port.
 
 The pair (`uowft0`/`uowfp0`, one per bridge) is made by the daemon at run
-time with netlink and removed when it stops. Every 15 seconds the daemon
-reads hostapd's running configuration again and repairs the port if a
-network reload took it out of the bridge. Translating needs no key.
+time with netlink and removed when it stops. When `ft_iface` is a bridge
+VLAN subinterface (such as `br-lan.1` under `vlan_filtering=1`), the veth
+port attaches to the parent bridge with that VLAN marked PVID + untagged
+while the tap socket stays on `br-lan.1`. Every 15 seconds the daemon reads
+hostapd's running configuration again and repairs the port if a network
+reload took it out of the bridge or recreated the VLAN subinterface.
+Translating needs no key.
 
 **Why this layout.** The other way to do it is to point hostapd at a veth
 of its own (`ft_iface` in the Wi-Fi configuration) and relay between that
