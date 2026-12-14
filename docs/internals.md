@@ -83,7 +83,9 @@ capabilities); a U7PG2 sends neither. Send no `_type` for a normal inform.
 Once adopted the inform also carries `radio_table`, `vap_table` (with
 `sta_table` per VAP), `if_table`, `port_table`, `sys_stats`, `system-stats`,
 `stat`, `satisfaction`, `hash_id`, `guest_token` and the capability words.
-See [Stats in the inform](#stats-in-the-inform).
+`Session.Payload` keeps `sys_stats` and `radio_table_stats` from the OpenWrt
+snapshot after adoption. Only the simulator (`Session.Extra == nil`) fills
+these fields with sample values. See [Stats in the inform](#stats-in-the-inform).
 
 ### Adoption
 
