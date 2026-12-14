@@ -123,11 +123,17 @@ echo "=== arp"; cat /proc/net/arp
 for i in $(ubus call iwinfo devices | jsonfilter -e '@.devices[*]'); do
   case $i in uowscan*) continue;; esac
   p=$(cat /sys/class/net/$i/phy80211/name 2>/dev/null)
-  echo "=== iface $i $p"; ubus call iwinfo info "{\"device\":\"$i\"}"
+  info=$(ubus call iwinfo info "{\"device\":\"$i\"}")
+  echo "=== iface $i $p"; printf '%s\n' "$info"
   echo "=== assoc $i"; ubus call iwinfo assoclist "{\"device\":\"$i\"}"
   echo "=== hostapd $i"; ubus call hostapd.$i get_clients 2>/dev/null
   echo "=== txpw $i"; ubus call iwinfo txpowerlist "{\"device\":\"$i\"}"
-  echo "=== ant $i"; iw phy $p info | grep 'Available Antennas'
+  freq=$(printf '%s\n' "$info" | jsonfilter -e '@.frequency' 2>/dev/null)
+  echo "=== ant $i"
+  iw phy "$p" info | awk -v freq="$freq" -v iface="$i" '
+    /Available Antennas/ { print }
+    $1 == "*" && $2 == freq && $3 == "MHz" { line = $0 }
+    END { if (line != "") print "=== freqpower " iface "\n" line }'
   echo "=== survey $i"; iw dev $i survey dump | grep -A6 'in use'
   echo "=== stats $i"; for f in rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped; do printf '%s=%s\n' $f $(cat /sys/class/net/$i/statistics/$f); done
 done
@@ -622,7 +628,31 @@ func parseRadio(iface, phy string, secs *secMap) (Radio, error) {
 		Results []struct{ Dbm int } `json:"results"`
 	}
 	if json.Unmarshal(secs.get("txpw "+iface), &tp) == nil && len(tp.Results) > 0 {
-		r.TxMin, r.TxMax = tp.Results[0].Dbm, tp.Results[len(tp.Results)-1].Dbm
+		// On some ath12k radios iwinfo lists only 255 on 6 GHz.
+		found := false
+		for _, p := range tp.Results {
+			if p.Dbm == 255 {
+				continue
+			}
+			if !found || p.Dbm < r.TxMin {
+				r.TxMin = p.Dbm
+			}
+			if !found || p.Dbm > r.TxMax {
+				r.TxMax = p.Dbm
+			}
+			found = true
+		}
+		if !found && info.Frequency > 0 {
+			// iw phy lists the maximum per frequency. Leave the unknown
+			// minimum at zero and keep the current power from iwinfo.
+			line := strings.TrimSpace(string(secs.get("freqpower " + iface)))
+			var mhz, dbm float64
+			var channel int
+			_, err := fmt.Sscanf(line, "* %f MHz [%d] (%f dBm)", &mhz, &channel, &dbm)
+			if err == nil && mhz == float64(info.Frequency) && dbm > 0 && dbm < 255 {
+				r.TxMax = int(dbm)
+			}
+		}
 	}
 	r.NSS = 1
 	if f := strings.Fields(string(secs.get("ant " + iface))); len(f) >= 4 {

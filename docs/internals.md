@@ -332,6 +332,13 @@ One row per phy, named `wifi0`, `wifi1`, ... (`ng` = 2.4 GHz, `na` = 5 GHz,
 `min_txpower` / `max_txpower`, `nss`, `radio_caps`, `is_11ac`, `has_dfs`, ...
 from the model profile and the hardware.
 
+`iwinfo txpowerlist` supplies both power limits. Ignore entries of 255 dBm.
+If those are the only entries (seen on 6 GHz with `ath12k`), use the `iw phy`
+maximum for the current frequency, rounded down to whole dBm. The minimum
+stays zero, as does the maximum if no matching limit is available. The
+`medium` and `low` modes use this same range. `tx_power` remains the current
+reading from `iwinfo info`.
+
 Channel use goes in **`radio_table[].athstats`** (`cu_total`, `cu_self_rx`,
 `cu_self_tx`, `cu_interf`, percent), not `radio_table_stats`: That is what the
 controller's UAP inform reader (`gliBtHTTrWRd`) and the history sampler read.

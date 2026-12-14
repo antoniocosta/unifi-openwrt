@@ -44,6 +44,50 @@ func TestParseOnHub(t *testing.T) {
 	}
 }
 
+func TestTxPowerLimits(t *testing.T) {
+	// On an Askey SBE1V1K, iwinfo lists only 255 on 6 GHz. The active
+	// power and the maximum for the current frequency are still available.
+	const sentinel = `{"dbm":255}`
+	const current = `* 6055.0 MHz [21] (30.0 dBm)`
+	for _, tc := range []struct {
+		name, list, line string
+		min, max         int
+	}{
+		{"sentinel", sentinel, current, 0, 30},
+		{"whole MHz", sentinel, `* 6055 MHz [21] (23.5 dBm) (no IR)`, 0, 23},
+		{"other frequency", sentinel, `* 5180.0 MHz [36] (24.0 dBm)`, 0, 0},
+		{"no limit", sentinel, `* 6055.0 MHz [21] (disabled)`, 0, 0},
+		{"old capture", sentinel, "", 0, 0},
+		{"mixed", `{"dbm":255},{"dbm":6},{"dbm":24},{"dbm":255}`, current, 6, 24},
+		{"zero minimum", `{"dbm":0},{"dbm":1},{"dbm":22}`, current, 0, 22},
+		{"empty list", "", current, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := `=== board
+{}
+=== iface wlan0 phy0
+{"mode":"Master","frequency":6055,"channel":21,"txpower":20}
+=== assoc wlan0
+{"results":[]}
+=== txpw wlan0
+{"results":[` + tc.list + `]}
+=== freqpower wlan0
+` + tc.line + "\n"
+			s, err := Parse([]byte(raw), time.Time{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			row := s.Fields(nil, CfgInfo{}, nil)["radio_table"].([]map[string]any)[0]
+			if row["min_txpower"] != tc.min || row["max_txpower"] != tc.max || row["tx_power"] != 20 {
+				t.Errorf("reported %v..%v at %v, want %d..%d at 20", row["min_txpower"], row["max_txpower"], row["tx_power"], tc.min, tc.max)
+			}
+			if rng := s.RadioTxPower()["wifi0"]; rng != [2]int{tc.min, tc.max} {
+				t.Errorf("planner got %v, want %d..%d", rng, tc.min, tc.max)
+			}
+		})
+	}
+}
+
 func TestWLANIDs(t *testing.T) {
 	got := WLANIDs("wireless.1.ssid=HomeWiFi\nwireless.1.id=6aa0\naaa.1.wpa.psk=secret\nwireless.2.ssid=guest\n")
 	if got["HomeWiFi"] != "6aa0" || len(got) != 1 {
