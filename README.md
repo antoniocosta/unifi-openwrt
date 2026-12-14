@@ -232,7 +232,10 @@ part of this repository.
 ## Safety design
 
 - **Log-only mode**: With `apply '0'` (flag: No `-apply`) the daemon only logs
-  the changes it would make.
+  the changes it would make. In this mode `option hide_empty_radios '1'`
+  hides radios that are up with an empty interface list, for example when
+  the only WLAN is disabled. This can change the `wifiN` numbering. Turn
+  the option off and check the plan again before enabling `apply`.
 - **Automatic rollback**: Before each apply the touched UCI packages are
   backed up and an on-AP timer restores them after 5 minutes unless the
   change is confirmed. 20 s after an apply (2 s after MAC list changes made

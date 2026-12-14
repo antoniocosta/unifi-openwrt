@@ -16,6 +16,12 @@ start_service() {
 	config_get inform_url main inform_url 'http://192.168.1.1:8080/inform'
 	config_get hostname main hostname "$(uci -q get system.@system[0].hostname)"
 	config_get_bool apply main apply 1
+	local hide_empty_radios
+	config_get_bool hide_empty_radios main hide_empty_radios 0
+	if [ "$apply" = 1 ] && [ "$hide_empty_radios" = 1 ]; then
+		echo "unifi-openwrt: hide_empty_radios requires apply '0'" >&2
+		return 1
+	fi
 	config_get_bool profile_caps main profile_caps 1
 	config_get_bool locate_beep main locate_beep 1
 	config_get ssh_port main ssh_port 2222
@@ -39,6 +45,7 @@ start_service() {
 		-health-every 0 -ssh-listen ":$ssh_port" -stop-on-reset=false -portal-listen :8882 \
 		-locate-beep=$([ "$locate_beep" = 1 ] && echo true || echo false)
 	[ "$apply" = 1 ] && procd_append_param command -apply
+	[ "$hide_empty_radios" = 1 ] && procd_append_param command -hide-empty-radios
 	[ "$profile_caps" = 1 ] && procd_append_param command -profile-caps
 	[ "$mesh_uplink" = 1 ] && procd_append_param command -mesh-uplink
 	[ "$hw_caps" != 0 ] && procd_append_param command -hw-caps "$hw_caps"

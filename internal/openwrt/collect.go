@@ -40,6 +40,8 @@ type Client struct {
 	t  Target
 	mu sync.Mutex
 	c  *ssh.Client
+
+	HideEmptyRadios bool // log-only mode, set before the first collection
 }
 
 func NewClient(t Target) *Client { return &Client{t: t} }
@@ -269,11 +271,15 @@ func (cl *Client) Collect() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return Parse(out, time.Now())
+	return parse(out, time.Now(), cl.HideEmptyRadios)
 }
 
 // Parse turns collectScript output into a Snapshot (separate for tests).
 func Parse(out []byte, now time.Time) (*Snapshot, error) {
+	return parse(out, now, false)
+}
+
+func parse(out []byte, now time.Time, hideEmptyRadios bool) (*Snapshot, error) {
 	secs := sections(out)
 	s := &Snapshot{Time: now, ARP: map[string]string{}}
 
@@ -367,6 +373,13 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 	// dropped as "radio not on this AP".
 	devs := parseWirelessStatus(secs.get("wstatus"))
 	devs = ifacesByPhy(devs, parseDevPhy(secs.get("devphy")), s.Radios)
+	if hideEmptyRadios {
+		// Resolve unnamed interfaces first, while we can still tell a
+		// shared wiphy from a single-radio one.
+		devs = slices.DeleteFunc(devs, func(d wifiDevice) bool {
+			return d.Empty && len(d.Ifaces) == 0
+		})
+	}
 	var radios []Radio
 	idx := map[string]int{}
 	for _, r := range s.Radios {
@@ -427,10 +440,13 @@ type wifiDevice struct {
 	Channel       int    // 0 = auto
 	Width         int    // MHz, from htmode
 	Ifaces        []string
+	Empty         bool // up with an explicitly empty interface list
 }
 
 func parseWirelessStatus(b []byte) []wifiDevice {
 	var st map[string]struct {
+		Up       bool `json:"up"`
+		Pending  bool `json:"pending"`
 		Disabled bool `json:"disabled"`
 		Config   struct {
 			Band, Channel, HTMode string
@@ -450,6 +466,7 @@ func parseWirelessStatus(b []byte) []wifiDevice {
 			continue
 		}
 		d := wifiDevice{Section: sec, Band: band, Channel: int(atoi(r.Config.Channel)), Width: 20}
+		d.Empty = r.Up && !r.Pending && r.Interfaces != nil && len(r.Interfaces) == 0
 		if w := atoi(strings.Trim(r.Config.HTMode, "EHTV+-")); w > 20 {
 			d.Width = int(w)
 		}

@@ -390,6 +390,14 @@ The radios are named `wifiN` in band order (2.4, 5, 6 GHz) and, within a
 band, by `wifi-device` section, so the names do not move when an idle radio
 comes up.
 
+For log-only use, `uow` and `owprobe` accept `-hide-empty-radios` (UCI
+`hide_empty_radios`, off by default). After matching interfaces by wiphy,
+omit a device only when it is up, has no pending setup, reports an explicit
+`interfaces: []` and has no matching interface in iwinfo. This can happen
+when the only BSS is disabled. An unnamed interface still counts, including
+during DFS. The remaining radios are numbered from `wifi0`. Because that
+can change which band a name refers to, `uow` rejects this option with `-apply`.
+
 ### Ports: `if_table`, `port_table`
 
 Ports are the interfaces with a `device` link in sysfs, other than bridges,

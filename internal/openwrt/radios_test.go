@@ -191,6 +191,64 @@ func TestOffRadios(t *testing.T) {
 	}
 }
 
+// Askey SBE1V1K: the 2.4 GHz wifi-device is up, but its only BSS is
+// disabled. All three bands share a wiphy.
+func TestHideEmptyRadios(t *testing.T) {
+	const raw = `=== board
+{}
+=== iface wlan5 wl0
+{"mode":"Master","channel":36,"frequency":5180}
+=== assoc wlan5
+{"results":[]}
+=== iface wlan6 wl0
+{"mode":"Master","channel":21,"frequency":6055}
+=== assoc wlan6
+{"results":[]}
+=== wstatus
+{"radio0":{"up":true,"config":{"band":"6g"},"interfaces":[{"ifname":"wlan6"}]},
+ "radio1":{"up":true,"config":{"band":"5g"},"interfaces":[{"ifname":"wlan5"}]},
+ "radio2":{"up":true,"config":{"band":"2g"},"interfaces":[]}}
+=== devphy
+radio0 wl0
+radio1 wl0
+radio2 wl0
+`
+	check := func(input string, hide bool, want map[string]string) {
+		t.Helper()
+		s, err := parse([]byte(input), time.Time{}, hide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.RadioSections(); !reflect.DeepEqual(got, want) {
+			t.Errorf("hide=%v sections = %v, want %v", hide, got, want)
+		}
+		if len(s.OffRadios) != 0 {
+			t.Errorf("enabled devices listed as switched off: %v", s.OffRadios)
+		}
+	}
+	all := map[string]string{"wifi0": "radio2", "wifi1": "radio1", "wifi2": "radio0"}
+	check(raw, false, all)
+	check(raw, true, map[string]string{"wifi0": "radio1", "wifi1": "radio0"})
+	check(strings.Replace(raw, `"radio2":{"up":true`, `"radio2":{"up":false`, 1), true, all)
+
+	// An existing interface on a dedicated wiphy takes precedence over
+	// an empty list from netifd.
+	check(strings.Replace(raw, "radio2 wl0", "radio2 phy2", 1)+`=== iface wlan2 phy2
+{"mode":"Master","frequency":2412}
+=== assoc wlan2
+{"results":[]}
+`, true, all)
+
+	// Keep the slot during setup or DFS and when status is incomplete.
+	for _, state := range []string{
+		`"pending":true,"interfaces":[]`,
+		`"interfaces":[{"section":"default_radio2"}]`,
+		`"interfaces":null`,
+	} {
+		check(strings.Replace(raw, `"interfaces":[]`, state, 1), true, all)
+	}
+}
+
 // AP interfaces come before the uplink interface whatever their names: the
 // controller reads a radio's width from its first row.
 func TestSortVAPs(t *testing.T) {

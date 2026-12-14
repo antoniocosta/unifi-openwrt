@@ -73,6 +73,7 @@ func main() {
 	suggest := flag.Bool("suggest", false, "suggest the closest UniFi model for the AP (-ap) and exit")
 	profileCaps := flag.Bool("profile-caps", false, "report the real U7PG2's capability words (wifi/fw/radio caps); the translator clamps what the AP can't do")
 	apply := flag.Bool("apply", false, "apply the controller's wireless settings to the AP (with automatic rollback); default log-only")
+	hideEmptyRadios := flag.Bool("hide-empty-radios", false, "omit radios up with an empty interface list (log-only mode)")
 	stopOnReset := flag.Bool("stop-on-reset", true, "exit after a setdefault (device removed) instead of going pending again")
 	flag.BoolVar(&locateBeepOn, "locate-beep", true, "beep on Locate (APs with a speaker)")
 	stateDir := flag.String("state", "uow-state", "state directory (created mode 700)")
@@ -83,6 +84,9 @@ func main() {
 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
 	maxErrors := flag.Int("max-errors", 0, "stop after this many bad answers in a row (0 = never: keep trying, up to a minute apart)")
 	flag.Parse()
+	if *hideEmptyRadios && *apply {
+		log.Fatal("-hide-empty-radios requires log-only mode. Remove it before enabling -apply")
+	}
 	if h, _, err := net.SplitHostPort(*apAddr); err == nil {
 		apHost = h
 	}
@@ -138,6 +142,7 @@ func main() {
 		}
 	} else {
 		ap = openwrt.NewClient(openwrt.Target{Addr: *apAddr, User: *apUser, KeyFile: *apKey, KnownHosts: *apKH})
+		ap.HideEmptyRadios = *hideEmptyRadios
 		defer ap.Close()
 		if snap, err = ap.Collect(); err != nil {
 			log.Fatalf("reading the AP: %v", err)

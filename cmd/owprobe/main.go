@@ -22,8 +22,10 @@ func main() {
 	key := flag.String("key", "ap_ed25519", "ssh private key for the AP")
 	kh := flag.String("known-hosts", "ap_known_hosts", "known_hosts file with the AP's host key")
 	raw := flag.String("raw", "", "also save the raw collection output here (mode 600)")
+	hideEmptyRadios := flag.Bool("hide-empty-radios", false, "omit radios up with an empty interface list")
 	flag.Parse()
 	cl := openwrt.NewClient(openwrt.Target{Addr: *addr, User: *user, KeyFile: *key, KnownHosts: *kh})
+	cl.HideEmptyRadios = *hideEmptyRadios
 	defer cl.Close()
 	s1, err := cl.Collect()
 	if err != nil {
