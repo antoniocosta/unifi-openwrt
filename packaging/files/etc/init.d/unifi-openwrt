@@ -25,11 +25,12 @@ start_service() {
 	config_get inform_every main inform_every 0
 	config_get led_idle main led_idle ''
 	config_get uplink_port main uplink_port ''
+	local wlan_ids
+	config_get wlan_ids main wlan_ids ''
 	local discovery discovery_from
 	config_get_bool discovery main discovery 0
 	config_get discovery_from main discovery_from ''
-	local force_11k wlan_ids
-	config_get wlan_ids main wlan_ids ''
+	local force_11k
 	config_get_bool force_11k main force_11k 0
 	local ft_relay ft_verbose
 	config_get_bool ft_relay main ft_relay 1

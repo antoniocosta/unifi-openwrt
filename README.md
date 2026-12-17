@@ -96,12 +96,6 @@ device.
    can adopt it, so set `discovery_from` to the controller's address where
    the LAN is shared with others.
 
-   If OpenWrt broadcasts a WLAN that is disabled in UniFi, the controller
-   may omit its ID and show an empty `vap_table`. With `apply '0'`, set
-   `option wlan_ids 'Example=2,Example Guest=3'` using your exact SSIDs and
-   each WLAN's numeric `short_id` in UniFi. This only changes reporting.
-   It does not enable the WLAN in UniFi or protect it from provisioning.
-
    Other options in the file: `hostname`, `profile_caps`,
    `locate_beep`, `mesh_uplink`,
    `ssh_port` (adoption SSH responder, default 2222), `hw_caps`,

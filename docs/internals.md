@@ -427,11 +427,9 @@ running), `essid`, `bssid`, `radio`, `radio_name`, `channel`, `up`, `usage`
 system_cfg), byte and packet counters, `tx_retries`, `wifi_tx_attempts`,
 `wifi_tx_dropped`, `avg_client_signal`, `satisfaction`.
 
-For an SSID missing from `system_cfg`, `-wlan-ids 'Example=2,Example Guest=3'`
-(UCI `wlan_ids`) supplies the controller's numeric WLAN short ID. Each
-mapping overrides the reported `id` on every band with that exact SSID.
-Other SSIDs keep their controller IDs. Commas separate entries and cannot
-appear in an SSID. The provisioning plan still uses the original `system_cfg`.
+If OpenWrt broadcasts a WLAN disabled in UniFi, `system_cfg` may omit its ID.
+`-wlan-ids 'Example=2,Example Guest=3'` (UCI `wlan_ids`) overrides the reported
+short ID for each listed SSID on all bands. Provisioning is unchanged.
 
 Clients are only in `vap_table[].sta_table[]` (never top level): `mac`,
 `signal`, `rssi` (signal + 95), `noise`, `tx_rate`, `rx_rate`, `uptime`,

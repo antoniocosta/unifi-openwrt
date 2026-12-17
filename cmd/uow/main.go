@@ -28,6 +28,7 @@ import (
 	"github.com/antoniocosta/unifi-openwrt/internal/models"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -280,7 +281,8 @@ func main() {
 				switchPorts = s.DownlinkPorts()
 			}
 			cfg, _ := os.ReadFile(filepath.Join(*stateDir, "system_cfg.txt"))
-			info := reportInfo(string(cfg), overrides)
+			info := openwrt.InfoFromCfg(string(cfg))
+			maps.Copy(info.IDs, overrides)
 			info.Authorized = map[string]bool{}
 			for m, end := range x.S.Guests {
 				if time.Now().Unix() < end {
@@ -555,6 +557,26 @@ func main() {
 		case <-time.After(wait):
 		}
 	}
+}
+
+func parseWLANIDs(value string) (map[string]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	ids := make(map[string]string)
+	for _, entry := range strings.Split(value, ",") {
+		i := strings.LastIndexByte(entry, '=') // SSIDs can contain '='
+		if i < 1 {
+			return nil, fmt.Errorf("-wlan-ids: expected SSID=ID")
+		}
+		ssid := entry[:i]
+		n, err := strconv.ParseUint(entry[i+1:], 10, 64)
+		if err != nil || n == 0 || ids[ssid] != "" {
+			return nil, fmt.Errorf("-wlan-ids: expected a positive ID and a unique SSID")
+		}
+		ids[ssid] = strconv.FormatUint(n, 10)
+	}
+	return ids, nil
 }
 
 // checkClock compares the AP's clock with the controller's (from the reply
