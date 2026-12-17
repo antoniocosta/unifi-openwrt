@@ -25,6 +25,8 @@ start_service() {
 	config_get inform_every main inform_every 0
 	config_get led_idle main led_idle ''
 	config_get uplink_port main uplink_port ''
+	local wlan_ids
+	config_get wlan_ids main wlan_ids ''
 	local discovery discovery_from
 	config_get_bool discovery main discovery 0
 	config_get discovery_from main discovery_from ''
@@ -49,6 +51,7 @@ start_service() {
 	[ -n "$led_idle" ] && procd_append_param command -led-idle "$led_idle"
 	[ -n "$console" ] && procd_append_param command -console "$console"
 	[ -n "$uplink_port" ] && procd_append_param command -uplink-port "$uplink_port"
+	[ -n "$wlan_ids" ] && procd_append_param command -wlan-ids "$wlan_ids"
 	[ "$force_11k" = 1 ] && procd_append_param command -force-11k
 	[ "$discovery" = 1 ] && procd_append_param command -discovery
 	[ "$discovery" = 1 ] && [ -n "$discovery_from" ] && procd_append_param command -discovery-from "$discovery_from"

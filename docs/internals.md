@@ -427,6 +427,10 @@ running), `essid`, `bssid`, `radio`, `radio_name`, `channel`, `up`, `usage`
 system_cfg), byte and packet counters, `tx_retries`, `wifi_tx_attempts`,
 `wifi_tx_dropped`, `avg_client_signal`, `satisfaction`.
 
+If OpenWrt broadcasts a WLAN disabled in UniFi, `system_cfg` may omit its ID.
+`-wlan-ids 'Example=2,Example Guest=3'` (UCI `wlan_ids`) overrides the reported
+short ID for each listed SSID on all bands. Provisioning is unchanged.
+
 Clients are only in `vap_table[].sta_table[]` (never top level): `mac`,
 `signal`, `rssi` (signal + 95), `noise`, `tx_rate`, `rx_rate`, `uptime`,
 `tx_bytes`, `rx_bytes`, `tx_retries`, `ip` (from the ARP table),

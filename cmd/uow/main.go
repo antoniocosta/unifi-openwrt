@@ -28,6 +28,7 @@ import (
 	"github.com/antoniocosta/unifi-openwrt/internal/models"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
@@ -81,6 +82,7 @@ func main() {
 	listModels := flag.Bool("models", false, "list the UniFi AP models and exit")
 	suggest := flag.Bool("suggest", false, "suggest the closest UniFi model for the AP (-ap) and exit")
 	profileCaps := flag.Bool("profile-caps", false, "report the real U7PG2's capability words (wifi/fw/radio caps); the translator clamps what the AP can't do")
+	wlanIDs := flag.String("wlan-ids", "", "override WLAN short IDs in VAP reports (SSID=ID,SSID=ID)")
 	apply := flag.Bool("apply", false, "apply the controller's wireless settings to the AP (with automatic rollback); default log-only")
 	stopOnReset := flag.Bool("stop-on-reset", true, "exit after a setdefault (device removed) instead of going pending again")
 	flag.BoolVar(&locateBeepOn, "locate-beep", true, "beep on Locate (APs with a speaker)")
@@ -94,6 +96,10 @@ func main() {
 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
 	maxErrors := flag.Int("max-errors", 0, "stop after this many bad answers in a row (0 = never: keep trying, up to a minute apart)")
 	flag.Parse()
+	overrides, err := parseWLANIDs(*wlanIDs)
+	if err != nil {
+		log.Fatal(err)
+	}
 	if h, _, err := net.SplitHostPort(*apAddr); err == nil {
 		apHost = h
 	}
@@ -276,6 +282,7 @@ func main() {
 			}
 			cfg, _ := os.ReadFile(filepath.Join(*stateDir, "system_cfg.txt"))
 			info := openwrt.InfoFromCfg(string(cfg))
+			maps.Copy(info.IDs, overrides)
 			info.Authorized = map[string]bool{}
 			for m, end := range x.S.Guests {
 				if time.Now().Unix() < end {
@@ -550,6 +557,26 @@ func main() {
 		case <-time.After(wait):
 		}
 	}
+}
+
+func parseWLANIDs(value string) (map[string]string, error) {
+	if value == "" {
+		return nil, nil
+	}
+	ids := make(map[string]string)
+	for _, entry := range strings.Split(value, ",") {
+		i := strings.LastIndexByte(entry, '=') // SSIDs can contain '='
+		if i < 1 {
+			return nil, fmt.Errorf("-wlan-ids: expected SSID=ID")
+		}
+		ssid := entry[:i]
+		n, err := strconv.ParseUint(entry[i+1:], 10, 64)
+		if err != nil || n == 0 || ids[ssid] != "" {
+			return nil, fmt.Errorf("-wlan-ids: expected a positive ID and a unique SSID")
+		}
+		ids[ssid] = strconv.FormatUint(n, 10)
+	}
+	return ids, nil
 }
 
 // checkClock compares the AP's clock with the controller's (from the reply
