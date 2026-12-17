@@ -81,6 +81,7 @@ func main() {
 	listModels := flag.Bool("models", false, "list the UniFi AP models and exit")
 	suggest := flag.Bool("suggest", false, "suggest the closest UniFi model for the AP (-ap) and exit")
 	profileCaps := flag.Bool("profile-caps", false, "report the real U7PG2's capability words (wifi/fw/radio caps); the translator clamps what the AP can't do")
+	wlanIDs := flag.String("wlan-ids", "", "override WLAN short IDs in VAP reports (SSID=ID,SSID=ID)")
 	apply := flag.Bool("apply", false, "apply the controller's wireless settings to the AP (with automatic rollback); default log-only")
 	stopOnReset := flag.Bool("stop-on-reset", true, "exit after a setdefault (device removed) instead of going pending again")
 	flag.BoolVar(&locateBeepOn, "locate-beep", true, "beep on Locate (APs with a speaker)")
@@ -94,6 +95,10 @@ func main() {
 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
 	maxErrors := flag.Int("max-errors", 0, "stop after this many bad answers in a row (0 = never: keep trying, up to a minute apart)")
 	flag.Parse()
+	overrides, err := parseWLANIDs(*wlanIDs)
+	if err != nil {
+		log.Fatal(err)
+	}
 	if h, _, err := net.SplitHostPort(*apAddr); err == nil {
 		apHost = h
 	}
@@ -275,7 +280,7 @@ func main() {
 				switchPorts = s.DownlinkPorts()
 			}
 			cfg, _ := os.ReadFile(filepath.Join(*stateDir, "system_cfg.txt"))
-			info := openwrt.InfoFromCfg(string(cfg))
+			info := reportInfo(string(cfg), overrides)
 			info.Authorized = map[string]bool{}
 			for m, end := range x.S.Guests {
 				if time.Now().Unix() < end {

@@ -9,6 +9,8 @@ config unifi 'main'
 	#option hostname 'OpenWrt'
 	# 1 = apply the controller's settings (0 = log the plan only)
 	option apply '1'
+	# Optional SSID to WLAN short ID mapping for VAP reports only
+	#option wlan_ids 'Example=2,Example Guest=3'
 	# claim the UniFi model's full capabilities (U7PG2 profile)
 	option profile_caps '1'
 	# beep on Locate (APs with a speaker)
