@@ -427,6 +427,11 @@ running), `essid`, `bssid`, `radio`, `radio_name`, `channel`, `up`, `usage`
 system_cfg), byte and packet counters, `tx_retries`, `wifi_tx_attempts`,
 `wifi_tx_dropped`, `avg_client_signal`, `satisfaction`.
 
+For PPSK, iwinfo can list stations under a separate netifd interface
+named `<BSS>-v<vid>`. When iw reports it as `AP/VLAN`, the collector
+merges those stations by MAC into the parent on the same phy. This keeps
+the WLAN ID and avoids advertising a synthetic VAP for the VLAN.
+
 Clients are only in `vap_table[].sta_table[]` (never top level): `mac`,
 `signal`, `rssi` (signal + 95), `noise`, `tx_rate`, `rx_rate`, `uptime`,
 `tx_bytes`, `rx_bytes`, `tx_retries`, `ip` (from the ARP table),
