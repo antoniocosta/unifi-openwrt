@@ -80,6 +80,16 @@ func vlanNetworks(cfg Cfg) (map[string]string, []string) {
 			}
 		}
 	}
+	for _, n := range indices(cfg, "wireless") {
+		a := "aaa." + n + "."
+		enc, _ := encryption(cfg, a)
+		keys, _ := privateKeys(cfg, a, enc)
+		for _, key := range keys {
+			if key.vid != "" {
+				seen[key.vid] = true
+			}
+		}
+	}
 	var ids []string
 	for id := range seen {
 		ids = append(ids, id)
