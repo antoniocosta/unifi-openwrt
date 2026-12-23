@@ -135,8 +135,8 @@ has the row to copy and what each cell needs.
 | [Cisco Meraki MR42](https://openwrt.org/toh/meraki/mr42) | Qualcomm IPQ8068, QCA9992 and QCA9889 (`ath10k`), Wi-Fi 5 | Snapshot | UAP-AC-Pro (`U7PG2`) | Network 11.0.104 on a UDR7 (UniFi OS 6.0.19) | By [@luciust](https://github.com/luciust): Adoption, three WLANs on 2.4 and 5 GHz, client roaming. VLANs not yet tested |
 | [Cisco Meraki MR52](https://openwrt.org/toh/meraki/mr52) | Qualcomm IPQ8068, QCA9984 (`ath10k`), Wi-Fi 5 | 25.12.6 | UAP-AC-HD (`U7HD`) | Not reported | By [@Firefishy](https://github.com/Firefishy): Wired. Adoption, and both Ethernet ports reported with link speed. The controller still showed "Poor Ethernet Link Speed" (open) |
 | [TP-Link Deco M5](https://forum.openwrt.org/t/ipq4019-adding-support-for-tp-link-deco-m5/85061) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | Snapshot | UAP-AC-HD (`U7HD`) | Network 10.6.109 on UniFi OS Server 5.1.42 | By [@krystofkrticka](https://github.com/krystofkrticka): Package install, adoption, a WLAN on the default network on 2.4 and 5 GHz, with the cable in the LAN port, client roaming. VLANs not yet tested |
-| [Linksys MX8500](https://openwrt.org/toh/linksys/mx8500) | Qualcomm IPQ8072A (`ath11k`), Wi-Fi 6E | 25.12.7 | U6 Enterprise (`U6ENT`) | Network 11.1.61 on a UDM Pro | By [@Darkwiiyou](https://github.com/Darkwiiyou): Several units adopted on 0.4.0. 6 GHz became configurable in UniFi with the Wi-Fi 6E fix, tested on one unit in log-only mode |
-| [ELECOM WAB-I1750-PS](https://openwrt.org/toh/hwdata/elecom/elecom_wab-i1750-ps) | Qualcomm Atheros QCA9558 (`ath9k`), Wi-Fi 5 | 24.10.8 (custom image with `uow` built in to save overlay space on 16 MB flash) | UAP-AC-Pro (`U7PG2`) | Network 11.1.61 on a UDM SE (UniFi OS 6.0.19) | By [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Wired adoption, 2.4 GHz WPA2 PPSK on tagged and untagged networks, VLAN client reporting in UniFi |
+| [Linksys MX8500](https://openwrt.org/toh/linksys/mx8500) | Qualcomm IPQ8072A (`ath11k`), Wi-Fi 6E | 25.12.7 | U6 Enterprise (`U6ENT`) | Network 11.1.61 on a UDM Pro | By [@Darkwiiyou](https://github.com/Darkwiiyou): Several units adopted on 0.4.0. 6 GHz became configurable in UniFi with the Wi-Fi 6E fix, tested on one unit in log-only mode. Private pre-shared keys with VLANs need a patched `ath11k` driver there |
+| [ELECOM WAB-I1750-PS](https://openwrt.org/toh/hwdata/elecom/elecom_wab-i1750-ps) | Qualcomm Atheros QCA9558 (`ath9k`), Wi-Fi 5 | 24.10.8 | UAP-AC-Pro (`U7PG2`) | Network 11.1.61 on a UDM SE (UniFi OS 6.0.19) | By [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Wired adoption, WPA2 private pre-shared keys on 2.4 GHz with one key on the default network and one on a VLAN, clients counted in UniFi. A custom image with `uow` built in, for the 16 MB flash |
 
 ## What works
 
@@ -158,7 +158,7 @@ Tested live on the OnHub unless marked otherwise (see [Tested devices](#tested-d
 | Indoor / Outdoor | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works (Country IE environment) |
 | Minimum RSSI, load balancing (max clients) | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works |
 | WLANs: SSID, password, WPA2, WPA3, WPA2/WPA3, PMF, hidden, client isolation, U-APSD, DTIM | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works (WPA3-only untested live) |
-| WPA2 private pre-shared keys (PPSK) | Experimental. Uses OpenWrt wifi-station and wifi-vlan sections. Verify both tagged and native clients before deployment. |
+| WPA2 private pre-shared keys (PPSK), with a VLAN per key | <img src="docs/images/partial.svg" alt="△" width="16" height="16"> Works on OpenWrt 24.10 and later, on radios whose driver supports AP/VLAN interfaces. Left off on a guest WLAN and on a WLAN with its own VLAN. Fast roaming untested. By [@bi119aTe5hXk](https://github.com/bi119aTe5hXk) |
 | WPA-Enterprise (RADIUS), Enhanced Open (OWE), WEP | <img src="docs/images/no.svg" alt="✕" width="16" height="16"> Not built: Such a WLAN is left off, never opened with other security |
 | MAC filter (allow / deny) | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works |
 | 802.11k, 802.11v | <img src="docs/images/yes.svg" alt="✓" width="16" height="16"> Works; needs the full `wpad`. The controller has no switch for 802.11k and leaves it off: Set `option force_11k '1'` in `/etc/config/unifi-openwrt` to turn it on for every WLAN. The neighbour list is built from the AP's own scans: Its own other-band BSSes and the same SSID on other APs of the LAN, genuine UniFi APs included |
@@ -392,7 +392,12 @@ Contributors:
 - [@Darkwiiyou](https://github.com/Darkwiiyou): Found and fixed the missing
   Wi-Fi 6E capability that made UniFi prohibit 6 GHz, and fixed a wired
   AP being shown as meshing when a Wi-Fi client interface on it was
-  connected. Tested on Linksys MX8500.
+  connected. Tested private pre-shared keys on the MX8500. Tested on
+  Linksys MX8500.
+- [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Built WPA2 private
+  pre-shared keys with per-key VLANs, and found the key management
+  override that stopped the radio on OpenWrt 23.05 and 24.10. Tested on
+  ELECOM WAB-I1750-PS.
 
 Similar projects:
 
