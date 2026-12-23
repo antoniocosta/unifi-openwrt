@@ -160,6 +160,13 @@ type Features struct {
 	// entry at every space (the shell scripts, OpenWrt up to 24.10), so an
 	// entry may hold one word only.
 	SplitBSSOptions bool
+
+	// RequiresPSKFile: legacy netifd rejects keyless BSSes before it
+	// sets the default path for the generated station key file.
+	RequiresPSKFile bool
+
+	// APVLAN maps controller radio names to advertised AP/VLAN support.
+	APVLAN map[string]bool
 }
 
 // Plan computes the UCI changes that make the AP match system_cfg. Settings
@@ -261,7 +268,8 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 	// --- WLANs: aaa.N (security) + wireless.N (vap) per radio ---
 	type iface struct{ ssid, device string }
 	wanted := map[iface]bool{}
-	vlanNet, _ := vlanNetworks(cfg) // VAP devname -> network of its VLAN (vlan.go)
+	keepPrivate := map[string]bool{}
+	vlanNet, _ := vlanNetworks(cfg, f) // VAP devname -> network of its VLAN (vlan.go)
 	radioRates := map[string][]wlanRate{}
 	for _, n := range indices(cfg, "wireless") {
 		w, a := "wireless."+n+".", "aaa."+n+"."
@@ -290,6 +298,10 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		wanted[iface{ssid, sec}] = true
 		ifs := findIface(cur, sec, ssid)
 		enc, note := encryption(cfg, a)
+		keys, problem := privateKeys(cfg, n, enc, vlanNet[cfg[w+"devname"]], f)
+		if problem != "" {
+			enc, note = "", problem
+		}
 		if enc == "" {
 			// Never broadcast a WLAN with a different security type than
 			// the one configured: leave it off (and do not create it).
@@ -426,12 +438,25 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 				r.Ops = append(r.Ops, Op{Key: k + "hostapd_bss_options", List: bssOpts, Old: cur[k+"hostapd_bss_options"]})
 			}
 		}
-		if psk := cfg[a+"wpa.psk"]; psk != "" && enc != "none" {
+		if hasTaggedKey(keys) {
+			for _, limit := range QoSLimits(cfg) {
+				if limit.Devname == cfg[w+"devname"] || limit.Devname == cfg[a+"devname"] {
+					r.Notes = append(r.Notes, fmt.Sprintf("%s (%q on %s): rate limit does not cover clients on tagged PPSK keys", ifs, ssid, sec))
+					break
+				}
+			}
+		}
+		if len(keys) > 0 {
+			keepPrivate["wireless."+ifs] = true
+			r.Ops = append(r.Ops, diff(k, map[string]string{"dynamic_vlan": "1"}, cur, nil)...)
+			r.planPrivateKeys(cur, ifs, keys, keepPrivate)
+		} else if psk := cfg[a+"wpa.psk"]; psk != "" && enc != "none" {
 			if cur[k+"key"] != psk {
 				r.Ops = append(r.Ops, Op{Key: k + "key", Value: psk, Old: cur[k+"key"], Secret: true})
 			}
 		}
 	}
+	r.Ops = append(r.Ops, removePrivateKeys(cur, keepPrivate)...)
 	r.Ops = append(r.Ops, radioRateOps(radioRates, cur, &r)...)
 	r.Ops = append(r.Ops, planStamgr(cfg, cur, &r)...)
 	r.Ops = append(r.Ops, planOutdoor(cfg, cur, &r)...)

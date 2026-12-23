@@ -131,6 +131,7 @@ echo "=== route"; ip route show default
 echo "=== cpu"; head -1 /proc/stat
 echo "=== arp"; cat /proc/net/arp
 ` + wifi6eProbe + `
+echo "=== apvlans"; iw dev 2>/dev/null | awk '$1=="Interface"{i=$2} $1=="type" && $2=="AP/VLAN" && i!="" {print i}'
 for i in $(ubus call iwinfo devices | jsonfilter -e '@.devices[*]'); do
   case $i in uowscan*) continue;; esac
   p=$(cat /sys/class/net/$i/phy80211/name 2>/dev/null)
@@ -400,6 +401,7 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 			s.Ports = append(s.Ports, p)
 		}
 	}
+	s.Radios = mergeVLANStations(s.Radios, secs)
 	s.FDB = parseFDB(secs.get("fdb"))
 	s.Ports = withLegacySwitches(s.Ports, secs)
 	s.LLDP = parseLLDP(secs.get("lldp"))
@@ -410,7 +412,8 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 	// it one radio, and the controller's WLANs on the other bands were
 	// dropped as "radio not on this AP".
 	devs := parseWirelessStatus(secs.get("wstatus"))
-	devs = ifacesByPhy(devs, parseDevPhy(secs.get("devphy")), s.Radios)
+	devPhy := parseDevPhy(secs.get("devphy"))
+	devs = ifacesByPhy(devs, devPhy, s.Radios)
 	var radios []Radio
 	idx := map[string]int{}
 	for _, r := range s.Radios {
@@ -429,6 +432,12 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 		sortVAPs(radios[i].VAPs)
 	}
 	s.Radios = withDevices(radios, devs)
+	// An idle radio has no VAP from which to read its wiphy.
+	for i := range s.Radios {
+		if s.Radios[i].Phy == "" {
+			s.Radios[i].Phy = devPhy[s.Radios[i].Section]
+		}
+	}
 	if off := offDevices(secs.get("wstatus")); len(s.Radios) < len(devs)+len(off) {
 		s.OffRadios = off // (fewer radios than wifi-devices: none of them is seen through a leftover interface)
 	}
@@ -612,6 +621,63 @@ func withDevices(radios []Radio, devs []wifiDevice) []Radio {
 		}
 	}
 	return radios
+}
+
+// netifd names our PPSK AP/VLAN interfaces <BSS>-v<vid>. iwinfo
+// enumerates them separately, but the controller knows only the parent BSS.
+// Merge before grouping by phy so an extra VAP cannot shift the radio names.
+func mergeVLANStations(radios []Radio, secs *secMap) []Radio {
+	vlans := strings.Fields(string(secs.get("apvlans")))
+	if len(vlans) == 0 {
+		return radios
+	}
+	byName := make(map[string]*Radio)
+	for i := range radios {
+		byName[radios[i].Iface] = &radios[i]
+	}
+	merged := map[string]bool{}
+	for _, child := range radios {
+		j := strings.LastIndex(child.Iface, "-v")
+		if j < 1 {
+			continue
+		}
+		suffix := child.Iface[j+2:]
+		vid, err := strconv.Atoi(suffix)
+		if err != nil || vid < 1 || vid > 4094 || strconv.Itoa(vid) != suffix {
+			continue
+		}
+		parent := byName[child.Iface[:j]]
+		if parent == nil || parent.Phy != child.Phy || parent.Mode != "Master" || child.Mode == "Client" {
+			continue
+		}
+		// Require the kernel AP/VLAN type so a similarly named BSS stays separate.
+		if !slices.Contains(vlans, child.Iface) {
+			continue
+		}
+		var hc struct {
+			Clients map[string]struct{ HT, VHT, HE bool }
+		}
+		_ = json.Unmarshal(secs.get("hostapd "+parent.Iface), &hc)
+		seen := map[string]int{}
+		for i, st := range parent.Stations {
+			seen[st.MAC] = i
+		}
+		for _, st := range child.Stations {
+			if c, ok := hc.Clients[st.MAC]; ok {
+				st.HT, st.VHT, st.HE = c.HT, c.VHT, c.HE
+			}
+			if i, ok := seen[st.MAC]; ok {
+				if st.Authorized && !parent.Stations[i].Authorized {
+					parent.Stations[i] = st
+				}
+				continue
+			}
+			seen[st.MAC] = len(parent.Stations)
+			parent.Stations = append(parent.Stations, st)
+		}
+		merged[child.Iface] = true
+	}
+	return slices.DeleteFunc(radios, func(r Radio) bool { return merged[r.Iface] })
 }
 
 func parseRadio(iface, phy string, secs *secMap) (Radio, error) {

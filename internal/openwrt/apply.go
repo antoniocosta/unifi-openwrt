@@ -542,12 +542,20 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // hostapd_bss_options with "for val in $opts", which cuts an entry at every
 // space. The ucode scripts (25.12) keep an entry whole. 25.12 still ships
 // the shell hostapd.sh, so the test is that mac80211.sh loads it.
+const apVLANProbe = `iw phy 2>/dev/null | awk '
+  $1 == "Wiphy" { phy = $2 }
+  phy != "" && $1 == "*" && $2 == "AP/VLAN" && NF == 2 { print "ap-vlan:" phy }'`
+
 const featureScript = `b=$(readlink -f "$(command -v hostapd)"); [ -n "$b" ] || exit 0
 hostapd -v11r >/dev/null 2>&1 && echo 11r
 grep -q -a rrm_neighbor_report "$b" && echo 11k
 tr '\0' '\n' < "$b" | grep -qx bss_transition && echo 11v
 grep -qs 'netifd/hostapd\.sh' /lib/netifd/wireless/mac80211.sh &&
 	grep -sA1 'json_get_values opts hostapd_bss_options' /lib/netifd/hostapd.sh | grep -q 'for val in \$opts' && echo split-bss
+# OpenWrt 23.05 checks for a PSK file before assigning its default.
+grep -qs 'netifd/hostapd\.sh' /lib/netifd/wireless/mac80211.sh &&
+	grep -qF 'elif [ -n "$key" ] || [ -z "$wpa_psk_file" ]' /lib/netifd/hostapd.sh && echo requires-psk-file
+` + apVLANProbe + `
 true`
 
 // Features reports what the AP's hostapd supports, plus its radios.
@@ -557,8 +565,13 @@ func (cl *Client) Features() translate.Features {
 	for _, l := range strings.Fields(string(out)) {
 		has[l] = true
 	}
-	f := translate.Features{K: has["11k"], V: has["11v"], R: has["11r"], SplitBSSOptions: has["split-bss"]}
+	f := translate.Features{K: has["11k"], V: has["11v"], R: has["11r"], SplitBSSOptions: has["split-bss"],
+		RequiresPSKFile: has["requires-psk-file"]}
 	if snap, err := cl.Collect(); err == nil {
+		f.APVLAN = make(map[string]bool)
+		for i, radio := range snap.Radios {
+			f.APVLAN[fmt.Sprintf("wifi%d", i)] = radio.Phy != "" && has["ap-vlan:"+radio.Phy]
+		}
 		f.Phys, f.Sections, f.TxPower = snap.RadioNames(), snap.RadioSections(), snap.RadioTxPower()
 	}
 	return f

@@ -427,6 +427,11 @@ running), `essid`, `bssid`, `radio`, `radio_name`, `channel`, `up`, `usage`
 system_cfg), byte and packet counters, `tx_retries`, `wifi_tx_attempts`,
 `wifi_tx_dropped`, `avg_client_signal`, `satisfaction`.
 
+For PPSK, iwinfo can list stations under a separate netifd interface
+named `<BSS>-v<vid>`. When iw reports it as `AP/VLAN`, the collector
+merges those stations by MAC into the parent on the same phy. This keeps
+the WLAN ID and avoids advertising a synthetic VAP for the VLAN.
+
 Clients are only in `vap_table[].sta_table[]` (never top level): `mac`,
 `signal`, `rssi` (signal + 95), `noise`, `tx_rate`, `rx_rate`, `uptime`,
 `tx_bytes`, `rx_bytes`, `tx_retries`, `ip` (from the ARP table),
@@ -1236,3 +1241,34 @@ OpenWrt 25.12.6 (TP-Link OnHub) and a UniFi Express 7, WPA2/WPA3 WLAN:
 
 Switch: `option ft_relay '0'` in `/etc/config/unifi-openwrt`;
 `option ft_verbose '1'` logs every relayed frame.
+
+### WPA2 private pre-shared keys
+
+A controller may send an ordinary wpa.psk alongside an enabled
+aaa.N.wpa.psk_file even when vlan.status is disabled. The ordinary key
+must never become a fallback. With dynamic_vlan=1 each numbered psk
+creates a wifi-station scoped to the BSS. A key without vlanid uses the native network
+only when the WLAN itself is untagged. On a tagged WLAN that combination
+leaves the WLAN off because the intended network is unclear. Guest PPSK
+WLANs stay off because guest rules cover only the parent interface.
+Legacy shell scripts (23.05) that require an explicit PSK file before
+setting the default path also leave PPSK WLANs off.
+
+Tagged keys require AP/VLAN in the output of `iw phy` for that radio.
+If support cannot be confirmed, the affected WLAN stays off. A configured
+rate limit leaves the WLAN on with a warning that clients on tagged keys
+are outside the limit.
+
+Each distinct tagged ID (2 through 4094) also creates a
+wifi-vlan linked to the existing uow VLAN bridge planner. OpenWrt
+generates the per-BSS key files. Keys are stored in wireless UCI like
+ordinary passphrases. Protect configuration backups accordingly.
+
+The uowppsk_ section prefix is reserved for generated entries. A change
+to these entries reloads Wi-Fi through the normal apply and rollback path.
+Malformed records, duplicate keys, unsupported security modes and keys
+with surrounding whitespace, single quotes or backslashes leave the
+affected BSS disabled. Only use this with netifd and hostapd builds that
+support per-station keys and AP/VLAN interfaces. Check client DHCP leases
+on each network after applying. The AP health check cannot verify VLAN
+isolation.

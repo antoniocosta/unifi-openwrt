@@ -15,7 +15,7 @@ func TestVLAN(t *testing.T) {
 		"bridge.1.devname": "br0", "bridge.1.port.1.devname": "eth0", "bridge.1.port.2.devname": "wifi0ap0",
 		"bridge.2.devname": "br0.77", "bridge.2.port.1.devname": "wifi0ap5", "bridge.2.port.3.devname": "eth0.77",
 	}
-	netOf, ids := vlanNetworks(cfg)
+	netOf, ids := vlanNetworks(cfg, Features{})
 	if netOf["wifi0ap5"] != "uow77" || netOf["wifi0ap0"] != "" || len(ids) != 1 || ids[0] != "77" {
 		t.Fatalf("vlanNetworks: %v %v", netOf, ids)
 	}
@@ -299,7 +299,7 @@ func TestVLANIDValidation(t *testing.T) {
 		"bridge.5.devname": "br0.4094", "bridge.5.port.1.devname": "wifi0ap4",
 		"bridge.6.devname": "br0.1", "bridge.6.port.1.devname": "wifi0ap5",
 	}
-	netOf, ids := vlanNetworks(cfg)
+	netOf, ids := vlanNetworks(cfg, Features{})
 	if !slices.Equal(ids, []string{"4094"}) || netOf["wifi0ap4"] != "uow4094" || len(netOf) != 1 {
 		t.Fatalf("vlanNetworks = (%v, %v), want only VLAN 4094 (skipping invalid IDs and VLAN 1)", netOf, ids)
 	}
