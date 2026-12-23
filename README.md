@@ -388,8 +388,9 @@ Contributors:
   switches (link, speed, counters, wired clients, LLDP neighbour), tested on
   a TP-Link Archer C7 v5.
 - [@Darkwiiyou](https://github.com/Darkwiiyou): Found and fixed the missing
-  Wi-Fi 6E capability that made UniFi prohibit 6 GHz. Tested on Linksys
-  MX8500.
+  Wi-Fi 6E capability that made UniFi prohibit 6 GHz, and fixed a wired
+  AP being shown as meshing when a Wi-Fi client interface on it was
+  connected. Tested on Linksys MX8500.
 
 Similar projects:
 
