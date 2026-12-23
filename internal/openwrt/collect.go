@@ -412,7 +412,8 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 	// it one radio, and the controller's WLANs on the other bands were
 	// dropped as "radio not on this AP".
 	devs := parseWirelessStatus(secs.get("wstatus"))
-	devs = ifacesByPhy(devs, parseDevPhy(secs.get("devphy")), s.Radios)
+	devPhy := parseDevPhy(secs.get("devphy"))
+	devs = ifacesByPhy(devs, devPhy, s.Radios)
 	var radios []Radio
 	idx := map[string]int{}
 	for _, r := range s.Radios {
@@ -431,6 +432,12 @@ func Parse(out []byte, now time.Time) (*Snapshot, error) {
 		sortVAPs(radios[i].VAPs)
 	}
 	s.Radios = withDevices(radios, devs)
+	// An idle radio has no VAP from which to read its wiphy.
+	for i := range s.Radios {
+		if s.Radios[i].Phy == "" {
+			s.Radios[i].Phy = devPhy[s.Radios[i].Section]
+		}
+	}
 	if off := offDevices(secs.get("wstatus")); len(s.Radios) < len(devs)+len(off) {
 		s.OffRadios = off // (fewer radios than wifi-devices: none of them is seen through a leftover interface)
 	}

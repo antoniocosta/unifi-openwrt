@@ -1241,8 +1241,19 @@ Switch: `option ft_relay '0'` in `/etc/config/unifi-openwrt`;
 A controller may send an ordinary wpa.psk alongside an enabled
 aaa.N.wpa.psk_file even when vlan.status is disabled. The ordinary key
 must never become a fallback. With dynamic_vlan=1 each numbered psk
-creates a wifi-station scoped to the BSS. A missing vlanid uses the BSS
-network. Each distinct tagged ID (2 through 4094) also creates a
+creates a wifi-station scoped to the BSS. A key without vlanid uses the native network
+only when the WLAN itself is untagged. On a tagged WLAN that combination
+leaves the WLAN off because the intended network is unclear. Guest PPSK
+WLANs stay off because guest rules cover only the parent interface.
+Legacy shell scripts (23.05) that require an explicit PSK file before
+setting the default path also leave PPSK WLANs off.
+
+Tagged keys require AP/VLAN in the output of `iw phy` for that radio.
+If support cannot be confirmed, the affected WLAN stays off. A configured
+rate limit leaves the WLAN on with a warning that clients on tagged keys
+are outside the limit.
+
+Each distinct tagged ID (2 through 4094) also creates a
 wifi-vlan linked to the existing uow VLAN bridge planner. OpenWrt
 generates the per-BSS key files. Keys are stored in wireless UCI like
 ordinary passphrases. Protect configuration backups accordingly.

@@ -11,7 +11,8 @@ import (
 type privateKey struct{ index, key, vid string }
 
 // nil means ordinary security. An error must never fall through to wpa.psk.
-func privateKeys(c Cfg, a, enc string) ([]privateKey, string) {
+func privateKeys(c Cfg, n, enc, network string, f Features) ([]privateKey, string) {
+	a, w := "aaa."+n+".", "wireless."+n+"."
 	p := a + "wpa.psk_file."
 	status := c[p+"status"]
 	const invalid = "invalid or unsupported WPA2 private key configuration"
@@ -32,6 +33,16 @@ func privateKeys(c Cfg, a, enc string) ([]privateKey, string) {
 	if status != "enabled" || enc != "psk2+ccmp" || c[a+"dynamic_vlan"] != "1" || len(ids) == 0 {
 		return nil, invalid
 	}
+	if f.RequiresPSKFile {
+		return nil, "netifd requires an explicit PSK file for a keyless PPSK WLAN"
+	}
+	// Guest filters only cover the parent VAP.
+	for _, prefix := range []string{a, w} {
+		switch c[prefix+"is_guest"] {
+		case "true", "enabled", "1":
+			return nil, "guest policy is unsupported with PPSK"
+		}
+	}
 	seen := map[string]bool{}
 	var keys []privateKey
 	for _, i := range ids {
@@ -40,6 +51,9 @@ func privateKeys(c Cfg, a, enc string) ([]privateKey, string) {
 		v, tagged := c[p+i+".vlanid"]
 		if e != nil || n < 1 || strconv.Itoa(n) != i || tagged && (!validVLANID(v) || v == "1") || len(k) < 8 || len(k) > 64 || strings.TrimSpace(k) != k || strings.ContainsAny(k, "\x00\r\n'\\") {
 			return nil, invalid
+		}
+		if !tagged && network != "" {
+			return nil, "PPSK without vlanid on a tagged WLAN is ambiguous"
 		}
 		if len(k) == 64 {
 			if _, err := hex.DecodeString(k); err != nil {
@@ -53,7 +67,19 @@ func privateKeys(c Cfg, a, enc string) ([]privateKey, string) {
 		seen[k] = true
 		keys = append(keys, privateKey{i, k, v})
 	}
+	if hasTaggedKey(keys) && !f.APVLAN[c[w+"parent"]] {
+		return nil, "tagged PPSK requires AP/VLAN support, not confirmed by iw phy for this radio"
+	}
 	return keys, ""
+}
+
+func hasTaggedKey(keys []privateKey) bool {
+	for _, k := range keys {
+		if k.vid != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Let netifd generate the per-BSS PSK file and attach AP/VLAN interfaces.

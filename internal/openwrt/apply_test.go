@@ -609,3 +609,11 @@ func TestHostapdCtrlStateUnixgramAndFallback(t *testing.T) {
 		t.Fatalf("expected DISABLED sibling to fail even during DFS, got ok=%v starting=%v why=%q", ok, starting, why)
 	}
 }
+
+func TestAPVLANProbe(t *testing.T) {
+	c := exec.Command("sh", "-c", `iw() { printf '%s\n' 'Wiphy phy0' ' * AP' ' * AP/VLAN-other' 'Wiphy wl1' ' * AP/VLAN' 'Wiphy phy2' ' * managed'; }
+`+apVLANProbe)
+	if out, err := c.CombinedOutput(); err != nil || string(out) != "ap-vlan:wl1\n" {
+		t.Fatalf("%s %v", out, err)
+	}
+}

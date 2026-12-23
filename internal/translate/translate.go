@@ -160,6 +160,13 @@ type Features struct {
 	// entry at every space (the shell scripts, OpenWrt up to 24.10), so an
 	// entry may hold one word only.
 	SplitBSSOptions bool
+
+	// RequiresPSKFile: legacy netifd rejects keyless BSSes before it
+	// sets the default path for the generated station key file.
+	RequiresPSKFile bool
+
+	// APVLAN maps controller radio names to advertised AP/VLAN support.
+	APVLAN map[string]bool
 }
 
 // Plan computes the UCI changes that make the AP match system_cfg. Settings
@@ -262,7 +269,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 	type iface struct{ ssid, device string }
 	wanted := map[iface]bool{}
 	keepPrivate := map[string]bool{}
-	vlanNet, _ := vlanNetworks(cfg) // VAP devname -> network of its VLAN (vlan.go)
+	vlanNet, _ := vlanNetworks(cfg, f) // VAP devname -> network of its VLAN (vlan.go)
 	radioRates := map[string][]wlanRate{}
 	for _, n := range indices(cfg, "wireless") {
 		w, a := "wireless."+n+".", "aaa."+n+"."
@@ -291,7 +298,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		wanted[iface{ssid, sec}] = true
 		ifs := findIface(cur, sec, ssid)
 		enc, note := encryption(cfg, a)
-		keys, problem := privateKeys(cfg, a, enc)
+		keys, problem := privateKeys(cfg, n, enc, vlanNet[cfg[w+"devname"]], f)
 		if problem != "" {
 			enc, note = "", problem
 		}
@@ -429,6 +436,14 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 				r.Ops = append(r.Ops, Op{Del: true, Key: k + "hostapd_bss_options", Old: cur[k+"hostapd_bss_options"]})
 			} else {
 				r.Ops = append(r.Ops, Op{Key: k + "hostapd_bss_options", List: bssOpts, Old: cur[k+"hostapd_bss_options"]})
+			}
+		}
+		if hasTaggedKey(keys) {
+			for _, limit := range QoSLimits(cfg) {
+				if limit.Devname == cfg[w+"devname"] || limit.Devname == cfg[a+"devname"] {
+					r.Notes = append(r.Notes, fmt.Sprintf("%s (%q on %s): rate limit does not cover clients on tagged PPSK keys", ifs, ssid, sec))
+					break
+				}
 			}
 		}
 		if len(keys) > 0 {

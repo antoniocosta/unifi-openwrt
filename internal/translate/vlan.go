@@ -57,7 +57,7 @@ func validVLANID(id string) bool {
 }
 
 // vlanNetworks: VAP devname -> OpenWrt network name, and the VLAN ids in use.
-func vlanNetworks(cfg Cfg) (map[string]string, []string) {
+func vlanNetworks(cfg Cfg, f Features) (map[string]string, []string) {
 	vaps := map[string]bool{}
 	for _, n := range indices(cfg, "wireless") {
 		if d := cfg["wireless."+n+".devname"]; d != "" {
@@ -83,7 +83,7 @@ func vlanNetworks(cfg Cfg) (map[string]string, []string) {
 	for _, n := range indices(cfg, "wireless") {
 		a := "aaa." + n + "."
 		enc, _ := encryption(cfg, a)
-		keys, _ := privateKeys(cfg, a, enc)
+		keys, _ := privateKeys(cfg, n, enc, netOf[cfg["wireless."+n+".devname"]], f)
 		for _, key := range keys {
 			if key.vid != "" {
 				seen[key.vid] = true
@@ -205,7 +205,7 @@ func switchPortPlan(cfg Cfg, uplinkPort string, switchPorts map[int]string) swit
 // planVLAN creates or removes per-VLAN bridges/interfaces and, when switch port
 // VLANs are active, configures OpenWrt bridge-vlan (vlan_filtering=1) on br-lan.
 func planVLAN(cfg Cfg, cur UCI, f Features, r *Result) []Op {
-	_, wifiIDs := vlanNetworks(cfg)
+	_, wifiIDs := vlanNetworks(cfg, f)
 
 	// Locate br-lan device section and its current ports (sorted keys for deterministic selection).
 	brKey, brPorts := "", []string(nil)
