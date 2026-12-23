@@ -531,6 +531,12 @@ func wifiHealthWithFallback(out []byte, lookup func(ifname string) string) (ok, 
 
 func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
+// apVLANProbe prints "ap-vlan:<phy>" for every radio whose driver lists
+// AP/VLAN in iw phy.
+const apVLANProbe = `iw phy 2>/dev/null | awk '
+  $1 == "Wiphy" { phy = $2 }
+  phy != "" && $1 == "*" && $2 == "AP/VLAN" && NF == 2 { print "ap-vlan:" phy }'`
+
 // featureScript prints the optional hostapd features this AP has. hostapd
 // has -v probes for 11r (and 11ac, 11ax, sae, ...), but not for 802.11k/v:
 // those are detected by their config keys in the binary (bss_transition is
@@ -542,10 +548,6 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // hostapd_bss_options with "for val in $opts", which cuts an entry at every
 // space. The ucode scripts (25.12) keep an entry whole. 25.12 still ships
 // the shell hostapd.sh, so the test is that mac80211.sh loads it.
-const apVLANProbe = `iw phy 2>/dev/null | awk '
-  $1 == "Wiphy" { phy = $2 }
-  phy != "" && $1 == "*" && $2 == "AP/VLAN" && NF == 2 { print "ap-vlan:" phy }'`
-
 const featureScript = `b=$(readlink -f "$(command -v hostapd)"); [ -n "$b" ] || exit 0
 hostapd -v11r >/dev/null 2>&1 && echo 11r
 grep -q -a rrm_neighbor_report "$b" && echo 11k

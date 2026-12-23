@@ -1255,7 +1255,8 @@ Legacy shell scripts (23.05) that require an explicit PSK file before
 setting the default path also leave PPSK WLANs off.
 
 Tagged keys require AP/VLAN in the output of `iw phy` for that radio.
-If support cannot be confirmed, the affected WLAN stays off. A configured
+If the radio does not list it, the affected WLAN stays off. If the radios
+cannot be read at that moment, the check is skipped. A configured
 rate limit leaves the WLAN on with a warning that clients on tagged keys
 are outside the limit.
 

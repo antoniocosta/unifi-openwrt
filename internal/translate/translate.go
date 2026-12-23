@@ -166,6 +166,7 @@ type Features struct {
 	RequiresPSKFile bool
 
 	// APVLAN maps controller radio names to advertised AP/VLAN support.
+	// Nil when the radios could not be read: The check is then skipped.
 	APVLAN map[string]bool
 }
 

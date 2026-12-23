@@ -67,7 +67,9 @@ func privateKeys(c Cfg, n, enc, network string, f Features) ([]privateKey, strin
 		seen[k] = true
 		keys = append(keys, privateKey{i, k, v})
 	}
-	if hasTaggedKey(keys) && !f.APVLAN[c[w+"parent"]] {
+	// A nil map means the AP could not be read just now: Not a reason to
+	// switch a working WLAN off.
+	if hasTaggedKey(keys) && f.APVLAN != nil && !f.APVLAN[c[w+"parent"]] {
 		return nil, "tagged PPSK requires AP/VLAN support, not confirmed by iw phy for this radio"
 	}
 	return keys, ""

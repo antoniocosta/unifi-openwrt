@@ -150,3 +150,35 @@ func TestPPSKRateLimit(t *testing.T) {
 		})
 	}
 }
+
+// A plan made while the AP's radios could not be read (APVLAN nil) must not
+// switch a PPSK WLAN off. A radio that was read and lacks AP/VLAN still does.
+func TestPPSKWhenRadiosUnread(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		f    Features
+		on   bool
+	}{
+		{"radios not read", Features{}, true},
+		{"radio read, no AP/VLAN", Features{APVLAN: map[string]bool{}}, false},
+		{"radio read, AP/VLAN", Features{APVLAN: map[string]bool{"wifi0": true}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			off, station := false, false
+			for _, o := range Plan(ParseCfg(privateCfg), ParseUCI(cur), tc.f).Ops {
+				if o.Key == "wireless.ap0.disabled" && o.Value == "1" {
+					off = true
+				}
+				if o.Key == "wireless.uowppsk_ap0_s1" && !o.Del {
+					station = true
+				}
+				if o.Key == "wireless.ap0.key" && !o.Del {
+					t.Fatal("ordinary key written")
+				}
+			}
+			if off == tc.on || station != tc.on {
+				t.Errorf("off=%v station=%v, want on=%v", off, station, tc.on)
+			}
+		})
+	}
+}
