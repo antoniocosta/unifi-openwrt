@@ -4,6 +4,51 @@ package openwrt
 
 import "testing"
 
+// An AP can have an associated station on a separate network even while
+// the gateway is on the cable. A port with link alone could be a downlink.
+func TestWiredUplinkWithClient(t *testing.T) {
+	const gateway = "02:00:00:00:00:01"
+	for _, tc := range []struct {
+		name, port string
+		fdbPort    int
+		uplink     string
+	}{
+		{"wired gateway", "", 5, "eth0"},
+		{"configured port", "wan", 5, "eth0"},
+		{"gateway on wireless bridge port", "wan", 8, "ath1"},
+		{"gateway not learned", "", 0, "ath1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Snapshot{
+				UplinkName: tc.port,
+				Gateway:    "192.0.2.1",
+				ARP:        map[string]string{gateway: "192.0.2.1"},
+				Ports:      []Port{{Name: "wan", Up: true, BridgePort: 5}},
+				Radios: []Radio{{Band: "ng", Channel: 6, VAPs: []Radio{
+					{Mode: "Master"},
+					{Mode: "Client", Stations: []Station{{MAC: "02:00:00:00:00:02"}}},
+				}}},
+			}
+			if tc.fdbPort != 0 {
+				s.FDB = []FDBEntry{{MAC: gateway, Port: tc.fdbPort}}
+			}
+			f := s.Fields(nil, CfgInfo{}, nil)
+			eth := f["if_table"].([]map[string]any)[0]
+			if f["uplink"] != tc.uplink || eth["up"] != (tc.uplink == "eth0") {
+				t.Errorf("uplink = %v, eth0 up = %v, want %s", f["uplink"], eth["up"], tc.uplink)
+			}
+			vaps := f["vap_table"].([]map[string]any)
+			want := 1
+			if tc.uplink != "eth0" {
+				want++
+			}
+			if len(vaps) != want || vaps[0]["usage"] != "user" || f["num_sta"] != 0 {
+				t.Errorf("got %d VAPs and %v clients, want %d VAPs and no clients", len(vaps), f["num_sta"], want)
+			}
+		})
+	}
+}
+
 func TestMeshUplinkFields(t *testing.T) {
 	s := &Snapshot{
 		MAC:   "08:55:66:77:00:01",

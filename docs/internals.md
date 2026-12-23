@@ -856,6 +856,12 @@ when the cable returns.
 
 ### How the controller learns the wireless uplink
 
+When the gateway's MAC is learned on the selected Ethernet port,
+the inform keeps `uplink=eth0` and omits wireless client interfaces
+from `vap_table`. A client on another network can be associated at
+the same time. A cable with link alone is insufficient evidence,
+since it could lead to a wired client.
+
 From the decompiled controller (`devmgr.C.aoUDgXMlCqEvTSIrOtq`): For the
 inform VAP whose `name` equals the inform's `uplink`, with `usage: "uplink"`,
 `channel` != 0 and `up`, each station in its `sta_table` with

@@ -237,6 +237,11 @@ func (s *Snapshot) Fields(prev *Snapshot, info CfgInfo, caps map[string]RadioCap
 			}
 			nextAth++
 			if v.Mode == "Client" {
+				// A station on another network can coexist with a wired
+				// uplink. Link alone is not enough: a downlink can be up too.
+				if up != nil && s.gatewayPort() == up {
+					continue
+				}
 				// mesh child: this STA is the wireless uplink, not a user VAP.
 				// Its SSID is the vwire one, whose devname is the downlink VAP's.
 				vname = fmt.Sprintf("ath%d", nextAth-1)
