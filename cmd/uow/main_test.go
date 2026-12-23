@@ -155,3 +155,15 @@ func TestWaitWifiHealth(t *testing.T) {
 		}
 	})
 }
+
+func TestWLANIDs(t *testing.T) {
+	ids, err := parseWLANIDs("Example Guest=2,Lab=A=3")
+	if err != nil || ids["Example Guest"] != "2" || ids["Lab=A"] != "3" {
+		t.Fatalf("got %v, %v", ids, err)
+	}
+	for _, bad := range []string{"Example", "=2", "Example=0", "Example=x", "Example=1,Example=2"} {
+		if _, err := parseWLANIDs(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
