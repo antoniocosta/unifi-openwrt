@@ -269,6 +269,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 	// --- WLANs: aaa.N (security) + wireless.N (vap) per radio ---
 	type iface struct{ ssid, device string }
 	wanted := map[iface]bool{}
+	reused := map[string]bool{}
 	keepPrivate := map[string]bool{}
 	vlanNet, _ := vlanNetworks(cfg, f) // VAP devname -> network of its VLAN (vlan.go)
 	radioRates := map[string][]wlanRate{}
@@ -314,8 +315,14 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		}
 		if ifs == "" {
 			ifs = fmt.Sprintf("unifi_%s_%s", sec, n)
-			r.Notes = append(r.Notes, fmt.Sprintf("new wifi-iface %s for %q on %s", ifs, ssid, sec))
-			r.Ops = append(r.Ops, Op{Key: "wireless." + ifs, Value: "wifi-iface"})
+			if cur["wireless."+ifs] == "wifi-iface" {
+				// A rename can keep the same wireless.N. Cleanup below
+				// still sees the old SSID on the section we just chose.
+				reused[ifs] = true
+			} else {
+				r.Notes = append(r.Notes, fmt.Sprintf("new wifi-iface %s for %q on %s", ifs, ssid, sec))
+				r.Ops = append(r.Ops, Op{Key: "wireless." + ifs, Value: "wifi-iface"})
+			}
 		}
 		k := "wireless." + ifs + "."
 		sched := wlanSchedule(cfg, w, ifs)
@@ -468,7 +475,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 			continue
 		}
 		s := strings.TrimPrefix(key, "wireless.")
-		if cur[key+".mode"] != "ap" {
+		if cur[key+".mode"] != "ap" || reused[s] {
 			continue
 		}
 		if !wanted[iface{cur[key+".ssid"], cur[key+".device"]}] && cur[key+".disabled"] != "1" {

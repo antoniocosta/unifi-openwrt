@@ -301,8 +301,10 @@ are not UCI (nftables, tc, usteer, snmpd, hostapd runtime lists).
    confirm (the timer exits, backups are removed); not OK -> roll back at
    once. A radio left with no interfaces (Disable device) is fine.
 
-The translator only disables AP interfaces the controller no longer lists;
-it never deletes them.
+The translator disables AP interfaces the controller no longer lists and
+keeps their UCI sections. When a WLAN is renamed and keeps the same radio
+and `wireless.N` index, the translator reuses its `unifi_<radio>_<N>`
+section. Cleanup skips that section even though it still has the old SSID.
 
 **Automatic channel that hostapd cannot choose.** `channel 'auto'` leaves
 the choice to hostapd (ACS). On `mwl8k` (Linksys E4200 v2) hostapd chose
