@@ -369,7 +369,7 @@ Contributors:
 - [@Firefishy](https://github.com/Firefishy): Reported and tested the port
   detection on a Cisco Meraki MR52.
 - [@krystofkrticka](https://github.com/krystofkrticka): Reported and tested
-  a TP-Link Deco M5.
+  a TP-Link Deco M5. Reported a renamed WLAN being left off.
 - [@luciust](https://github.com/luciust): Reported and tested a Cisco
   Meraki MR42.
 - [@lujimin](https://github.com/lujimin): Reported that 802.11k stayed
@@ -392,8 +392,8 @@ Contributors:
 - [@Darkwiiyou](https://github.com/Darkwiiyou): Found and fixed the missing
   Wi-Fi 6E capability that made UniFi prohibit 6 GHz, and fixed a wired
   AP being shown as meshing when a Wi-Fi client interface on it was
-  connected. Tested private pre-shared keys on the MX8500. Tested on
-  Linksys MX8500.
+  connected. Fixed a renamed WLAN being left off. Tested private
+  pre-shared keys on the MX8500. Tested on Linksys MX8500.
 - [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Built WPA2 private
   pre-shared keys with per-key VLANs, and found the key management
   override that stopped the radio on OpenWrt 23.05 and 24.10. Tested on
