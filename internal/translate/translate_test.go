@@ -118,6 +118,37 @@ func TestPlanChanges(t *testing.T) {
 	}
 }
 
+func TestPlanRenameWLAN(t *testing.T) {
+	// UniFi kept wireless.1 on the same radio and changed only its SSID.
+	const section = "wireless.unifi_radio0_1"
+	u := ParseUCI(strings.ReplaceAll(cur, "wireless.ap0", section))
+	u["wireless.unifi_radio0_3"] = "wifi-iface"
+	u["wireless.unifi_radio0_3.mode"] = "ap"
+	u["wireless.unifi_radio0_3.device"] = "radio0"
+	u["wireless.unifi_radio0_3.ssid"] = "removed"
+	c := ParseCfg(strings.ReplaceAll(cfg, "home", "renamed"))
+	for status, wantDisabled := range map[string][]string{"enabled": nil, "disabled": {"1"}} {
+		c["wireless.1.status"] = status
+		var renamed, removed bool
+		var disabled []string
+		for _, op := range Plan(c, u, Features{}).Ops {
+			switch op.Key {
+			case section:
+				t.Errorf("%s: recreated existing section", status)
+			case section + ".ssid":
+				renamed = op.Value == "renamed"
+			case section + ".disabled":
+				disabled = append(disabled, op.Value)
+			case "wireless.unifi_radio0_3.disabled":
+				removed = op.Value == "1"
+			}
+		}
+		if !renamed || !removed || !reflect.DeepEqual(disabled, wantDisabled) {
+			t.Errorf("%s: renamed=%v removed=%v disabled=%v", status, renamed, removed, disabled)
+		}
+	}
+}
+
 func TestHTMode(t *testing.T) {
 	for in, want := range map[[2]string]string{
 		{"11nght20", "HT20"}: "HT20", {"11naht80", "VHT80"}: "VHT80", {"11naht40", "VHT80"}: "VHT40", {"11naht40", "HT40"}: "HT40",
