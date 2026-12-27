@@ -886,6 +886,11 @@ func uplinkVAP(vname, radioName string, r, v Radio, neigh map[string]string) map
 		}}
 		// serialno = the parent's device MAC: the controller resolves the
 		// uplink device from it (a site mesh ESSID doesn't carry one).
+		for _, mac := range v.uplinkMACs {
+			if _, ok := neigh[mac]; !ok {
+				neigh[mac] = ""
+			}
+		}
 		if dev := parentDevice(p.MAC, neigh); dev != "" {
 			row["sta_table"].([]map[string]any)[0]["serialno"] = dev
 		}

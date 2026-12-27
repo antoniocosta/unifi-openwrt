@@ -877,6 +877,9 @@ inform VAP whose `name` equals the inform's `uplink`, with `usage: "uplink"`,
 site mesh ESSID has 16 hex digits, so `serialno` is needed. The daemon sends
 the parent BSSID as the one station and, as `serialno`, the LAN device that
 BSSID belongs to (matched as in [RF scan](#rf-scan-and-80211k-neighbour-list)).
+For a station on another bridge, parent matching also considers non-local
+MACs learned on that station's bridge port. The device MAC must be visible
+in ARP or a forwarding table and match uniquely. No probes are sent.
 The controller then sets `uplink.type=wireless`, `uplink_ap_mac`,
 `is_mesh_v3`, signal and rates.
 

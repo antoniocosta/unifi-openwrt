@@ -107,3 +107,47 @@ func TestNeighboursFromFDB(t *testing.T) {
 		t.Errorf("ARP alone should not find the parent, got %q", got)
 	}
 }
+
+func TestMeshParentOnSeparateBridge(t *testing.T) {
+	const dump = `=== iface sta0 phy0
+{"mode":"Client","frequency":5180,"channel":36}
+=== assoc sta0
+{"results":[{"mac":"06:00:00:00:00:06"}]}
+=== brif br-other
+0x102 sta1
+=== brfdb br-other
+020000000003 2 0 0 1
+=== brif br-radio
+0x102 sta0
+0x2 lan1
+=== brfdb br-radio
+020000000004 2 0 0 0
+020000000005 2 1 0 1
+`
+	for _, tc := range []struct{ name, rows, arp, want string }{
+		{"unrelated or local only", "", "", ""},
+		{"station port", "020000000001 2 0 0 1\n", "", "02:00:00:00:00:01"},
+		{"also in ARP", "020000000001 2 0 0 1\n", "02:00:00:00:00:01", "02:00:00:00:00:01"},
+		{"ambiguous", "020000000001 2 0 0 1\n", "02:00:00:00:00:02", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := parseRadio("sta0", "phy0", sections([]byte(dump+tc.rows)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &Snapshot{Radios: []Radio{{Band: "na", Channel: 36, VAPs: []Radio{v}}}}
+			if tc.arp != "" {
+				s.ARP = map[string]string{tc.arp: "192.0.2.1"}
+			}
+			fields := s.Fields(nil, CfgInfo{}, nil)
+			up := fields["vap_table"].([]map[string]any)[0]
+			row := up["sta_table"].([]map[string]any)[0]
+			if got, _ := row["serialno"].(string); got != tc.want {
+				t.Errorf("serialno = %q, want %q", got, tc.want)
+			}
+			if len(s.Neighbours()) != len(s.ARP) {
+				t.Error("station MACs leaked into global neighbours")
+			}
+		})
+	}
+}
