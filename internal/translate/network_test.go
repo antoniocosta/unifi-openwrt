@@ -36,3 +36,29 @@ func TestNetworkStaticAndBack(t *testing.T) {
 		t.Fatalf("to dhcp: %v", ops)
 	}
 }
+
+func TestNetworkUnnumberedLAN(t *testing.T) {
+	cur := ParseUCI(`network.lan=interface
+network.lan.device='br-lan'
+network.lan.proto='none'
+network.management=interface
+network.management.device='eth0.42'
+network.management.proto='static'
+network.management.ipaddr='192.0.2.2'
+network.management.gateway='192.0.2.1'
+`)
+	for _, mode := range []string{"dhcp", "static"} {
+		t.Run(mode, func(t *testing.T) {
+			cfg := Cfg{"netconf.status": "enabled", "netconf.1.devname": "br0",
+				"netconf.1.ip": "192.0.2.2", "netconf.1.netmask": "255.255.255.0"}
+			if mode == "dhcp" {
+				cfg["dhcpc.1.status"] = "enabled"
+				cfg["dhcpc.1.devname"] = "br0"
+			}
+			var r Result
+			if ops := planNetwork(cfg, cur, "192.0.2.2", &r); len(ops) != 0 || len(r.Notes) != 1 {
+				t.Fatalf("expected a note and no changes, got ops %v notes %v", ops, r.Notes)
+			}
+		})
+	}
+}

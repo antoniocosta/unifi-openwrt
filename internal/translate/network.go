@@ -25,6 +25,12 @@ func planNetwork(cfg Cfg, cur UCI, apAddr string, r *Result) []Op {
 	if nc == "" {
 		return nil
 	}
+	// An explicitly unnumbered LAN carries client traffic. Starting a
+	// DHCP client here can replace a separate management default route.
+	if cur["network.lan.proto"] == "none" {
+		r.Notes = append(r.Notes, "netconf: network.lan is unnumbered (proto none): IP settings left alone")
+		return nil
+	}
 	dhcp := false
 	for _, n := range indices(cfg, "dhcpc") {
 		if cfg["dhcpc."+n+".devname"] == bridge && cfg["dhcpc."+n+".status"] == "enabled" {
