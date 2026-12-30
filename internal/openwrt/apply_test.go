@@ -706,3 +706,42 @@ func TestRadioCipherList(t *testing.T) {
 		t.Error("reported list without CCMP")
 	}
 }
+
+func TestFTEAPProbe(t *testing.T) {
+	for _, s := range []string{"11r radius eap256", "11r radius eap256 ft-eap"} {
+		f := radioFeatures([]byte(s), &Snapshot{}, false)
+		if f.FTEAP != strings.Contains(s, "ft-eap") {
+			t.Errorf("FT-EAP from %q", s)
+		}
+		if radioFeatures([]byte(s), &Snapshot{}, true).FTEAP {
+			t.Error("used a partial probe")
+		}
+	}
+}
+
+func TestFeatureScriptFTEAP(t *testing.T) {
+	for _, tc := range []struct {
+		binary, loader string
+		want           bool
+	}{
+		{"WPA-EAP FT-EAP", "'FT-EAP'", true},
+		{"FT-EAP ", `"FT-EAP"`, true},
+		{"FT-EAP-SHA384", "'FT-EAP'", false},
+		{"FT-EAP", "'FT-EAP-SHA384'", false},
+	} {
+		dir := t.TempDir()
+		for name, body := range map[string]string{"hostapd": "#!/bin/sh\nexit 1\n" + tc.binary + "\n", "iface.uc": tc.loader} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := strings.ReplaceAll(featureScript, "/lib/netifd/", dir+"/")
+		script = strings.ReplaceAll(script, "/usr/share/ucode/wifi/", dir+"/")
+		c := exec.Command("sh", "-c", script)
+		c.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := c.Output()
+		if err != nil || radioFeatures(out, nil, false).FTEAP != tc.want {
+			t.Errorf("%+v: %q, %v", tc, out, err)
+		}
+	}
+}

@@ -102,6 +102,7 @@ func main() {
 	planOn := flag.Bool("plan", false, "print what the controller's last saved settings would change on the AP this runs on and exit: Applies nothing, sends no inform")
 	anon := flag.Bool("anon", false, "with -doctor: Replace MAC and IPv4 addresses and the controller's name (for a bug report)")
 	ftOn := flag.Bool("ft-relay", true, "relay 802.11r key exchange and roam announcements between this AP and UniFi APs (daemon on the AP, kernel veth driver)")
+	flag.StringVar(&ftVLANSSID, "ft-vlan-ssid", "", "allow FT-EAP on this dynamic RADIUS VLAN WLAN (exact SSID, experimental)")
 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
 	experienceChecks := flag.Bool("experience-checks", false, "watch the clients' DHCP, ARP, DNS and ping frames for their Wi-Fi experience score: Listens only (daemon on the AP)")
 	maxErrors := flag.Int("max-errors", 0, "stop after this many bad answers in a row (0 = never: keep trying, up to a minute apart)")
@@ -1232,6 +1233,8 @@ func plan(ap *openwrt.Client, cfgPath string) (translate.Result, error) {
 	f.AllowWiredOnly = waitingForRadios && !now().Before(radioWaitUntil)
 	f.FTRelay = ftRelay != nil
 	f.NoFTPSK, f.NoFTSAE = scans.peers.FTLimits()
+	f.NoFTEAP = scans.peers.EnterpriseFTLimits()
+	f.FTVLANSSID = ftVLANSSID
 	f.AutoChannel = acsPicks
 	f.APAddr = apHost
 	f.UplinkPort = uplinkPort
@@ -1349,6 +1352,9 @@ func dropJackUplink(s *openwrt.Snapshot) {
 
 // force11k: -force-11k.
 var force11k bool
+
+// ftVLANSSID: -ft-vlan-ssid.
+var ftVLANSSID string
 
 // detectedUplink: uplink port resolved from the AP snapshot when -uplink-port is empty.
 var detectedUplink string

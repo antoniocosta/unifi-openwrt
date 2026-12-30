@@ -53,6 +53,9 @@ config unifi 'main'
 	# Fast Roaming on: needs the package kmod-veth. 0 = off (clients then do a
 	# full login when they move between this AP and a UniFi AP)
 	option ft_relay '1'
+	# Experimental: allow FT-EAP on one WLAN with dynamic RADIUS VLANs.
+	# Use the exact SSID. Check the VLAN on both APs after a roam.
+	#option ft_vlan_ssid 'example'
 	# 1 = log every relayed 802.11r frame and roam announcement
 	#option ft_verbose '0'
 	# 1 = the clients' Wi-Fi experience also counts whether DHCP, ARP for the

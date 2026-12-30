@@ -349,3 +349,81 @@ func TestMissingRadiusKeyManagement(t *testing.T) {
 		}
 	}
 }
+
+func TestEnterpriseFT(t *testing.T) {
+	c, u := liveEnterprise()
+	f := knownFeatures
+	f.R, f.FTEAP, f.FTRelay = true, true, true
+	key := strings.Repeat("ab", 16)
+	c["aaa.1.iapp_key"] = key
+	check := func(on bool) {
+		t.Helper()
+		r := Plan(c, u, f)
+		for _, op := range r.Ops {
+			if strings.Contains(op.String(), key) {
+				t.Fatal("controller key in plan")
+			}
+		}
+		applyChanges(u, r.Ops)
+		const k = "wireless.ap0."
+		if u[k+"disabled"] == "1" || u[k+"auth_server"] != "192.0.2.1" {
+			t.Fatal("lost the Enterprise WLAN")
+		}
+		if (u[k+"ieee80211r"] == "1") != on {
+			t.Fatalf("want FT-EAP %v, notes %v", on, r.Notes)
+		}
+		for _, opt := range []string{"mobility_domain", "r0kh", "r1kh", "pmk_r1_push"} {
+			if (u[k+opt] != "") != on {
+				t.Errorf("%s, want present %v", opt, on)
+			}
+		}
+	}
+
+	check(false) // no VLAN policy
+	c["aaa.1.dynamic_vlan"] = "0"
+	check(true)
+	check(true) // a second plan keeps the keys
+	f.FTRelay = false
+	check(false)
+	f.FTRelay = true
+	f.NoFTEAP = map[string]bool{"home": true}
+	check(false)
+	f.NoFTEAP = nil
+	f.FTEAP = false
+	check(false)
+	f.FTEAP = true
+	f.R = false
+	check(false)
+	f.R = true
+	c["aaa.1.ft.status"] = "disabled"
+	check(false)
+	c["aaa.1.ft.status"] = "enabled"
+	c["aaa.1.iapp_key"] = key + "\n"
+	check(false)
+	c["aaa.1.iapp_key"] = key
+
+	c["wireless.2.devname"] = "wifi0ap1"
+	c["bridge.2.devname"] = "br0.77"
+	c["bridge.2.port.1.devname"] = "wifi0ap1"
+	for _, mode := range []string{"wpa3", "wpa3-mixed", "wpa2"} {
+		if mode == "wpa3-mixed" {
+			c["aaa.1.wpa3.transition"], c["aaa.1.pmf.mode"] = "enabled", "1"
+		}
+		if mode == "wpa2" {
+			c["aaa.1.wpa3.transition"], c["aaa.1.wpa3.support"] = "disabled", "disabled"
+		}
+		for _, v := range []string{"1", "2"} {
+			c["aaa.1.dynamic_vlan"] = v
+			f.FTVLANSSID = "Home"
+			check(false)
+			f.FTVLANSSID = "home"
+			check(true)
+			if u["wireless.ap0.encryption"] != mode || u["wireless.ap0.dynamic_vlan"] != v ||
+				u["wireless.uowppsk_ap0_v77.network"] != "uow77" {
+				t.Fatalf("changed %s or dynamic_vlan=%s", mode, v)
+			}
+			f.FTVLANSSID = ""
+			check(false)
+		}
+	}
+}

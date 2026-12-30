@@ -273,3 +273,24 @@ func (peers RoamingPeers) FTLimits() (noPSK, noSAE map[string]bool) {
 	}
 	return
 }
+
+// EnterpriseFTLimits uses only explicitly configured peers. A scan
+// cannot establish whether a peer belongs to this mobility domain.
+func (peers RoamingPeers) EnterpriseFTLimits() map[string]bool {
+	off := map[string]bool{}
+	for _, p := range peers {
+		var base, ft bool
+		for _, a := range p.AKMs {
+			switch a {
+			case "WPA-EAP", "WPA-EAP-SHA256", "EAP", "IEEE 802.1X", "802.1X", "802.1X/SHA-256", "IEEE 802.1X/SHA-256":
+				base = true
+			case "FT/EAP", "FT/802.1X", "FT/IEEE 802.1X":
+				ft = true
+			}
+		}
+		if base && !ft {
+			off[p.SSID] = true
+		}
+	}
+	return off
+}
