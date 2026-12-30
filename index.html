@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>unifi-openwrt package feed</title>
+<h1>unifi-openwrt package feed</h1>
+<p>For OpenWrt 25.12 or later. Run on the access point:</p>
+<pre>
+wget -O /etc/apk/keys/unifi-openwrt.pem https://antoniocosta.github.io/unifi-openwrt/keys/unifi-openwrt.pem
+echo "https://antoniocosta.github.io/unifi-openwrt/$(cat /etc/apk/arch)/packages.adb" &gt; /etc/apk/repositories.d/unifi-openwrt.list
+apk update
+apk add unifi-openwrt
+</pre>
+<p>Upgrade:</p>
+<pre>
+apk update
+apk upgrade unifi-openwrt
+</pre>
+<p><a href="https://github.com/antoniocosta/unifi-openwrt">Source and documentation</a></p>
+</html>
