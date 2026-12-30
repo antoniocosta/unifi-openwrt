@@ -82,6 +82,7 @@ func diagnose(flags *flag.FlagSet, doctorMode, planMode, anon bool, apAddr strin
 type apConfig struct {
 	enabled, apply, ftRelay, force11k, discovery bool
 	model, informURL, uplinkPort, discoveryFrom  string
+	ftVLANSSID                                   string
 }
 
 func readAPConfig(ap *openwrt.Client) (apConfig, error) {
@@ -109,7 +110,8 @@ func readAPConfig(ap *openwrt.Client) (apConfig, error) {
 	return apConfig{
 		enabled: flag("enabled", false), apply: flag("apply", true), ftRelay: flag("ft_relay", true),
 		force11k: flag("force_11k", false), discovery: flag("discovery", false),
-		model: str("model", "U7PG2"), informURL: str("inform_url", "http://192.168.1.1:8080/inform"),
+		ftVLANSSID: str("ft_vlan_ssid", ""),
+		model:      str("model", "U7PG2"), informURL: str("inform_url", "http://192.168.1.1:8080/inform"),
 		uplinkPort:    str("uplink_port", ""), // a UCI list: 'a' 'b' becomes "a b", as config_get gives it
 		discoveryFrom: strings.Trim(strings.ReplaceAll(str("discovery_from", ""), "' '", " "), "'"),
 	}, nil

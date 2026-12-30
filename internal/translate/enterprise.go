@@ -211,3 +211,29 @@ func (r *Result) radiusOptions(cur UCI, k string, opts map[string]string) {
 		r.Ops = append(r.Ops, Op{Key: marker, Old: cur[marker], Value: v, Del: v == ""})
 	}
 }
+
+// A fast transition skips the RADIUS login. On a dynamic VLAN the
+// new AP must get the assignment from the old one. Require the
+// administrator to name the WLAN on which to try this.
+func enterpriseFTProblem(cfg Cfg, a, ssid string, f Features) string {
+	switch cfg[a+"dynamic_vlan"] {
+	case "0":
+	case "1", "2":
+		if ssid == "" || f.FTVLANSSID != ssid {
+			return "dynamic VLAN needs -ft-vlan-ssid"
+		}
+	default:
+		return "unknown VLAN policy"
+	}
+	switch {
+	case !f.FTEAP:
+		return "hostapd or the Wi-Fi script lacks FT-EAP"
+	case !f.FTRelay:
+		return "the fast roaming relay is not running"
+	case !ftKey.MatchString(cfg[a+"iapp_key"]):
+		return "missing or invalid controller key"
+	case f.NoFTEAP[ssid]:
+		return "another AP of this WLAN does not offer it"
+	}
+	return ""
+}

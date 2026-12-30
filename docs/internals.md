@@ -1728,7 +1728,21 @@ on each network, including what happens with an unmapped VLAN ID.
 
 The WLAN stays off for guest policies, Suite B 192, an integrated EAP
 server or local long-form RADIUS options that override the UCI aliases.
-Fast transition stays off for Enterprise WLANs.
+
+With Fast Roaming on, FT-EAP needs 802.11r, FT-EAP in hostapd and the
+active Wi-Fi script, the [relay](#80211r-fast-roaming-with-unifi-aps)
+and a valid controller key. Otherwise clients still do a full login.
+With apply enabled an upgrade can turn on FT-EAP and reload Wi-Fi.
+
+For a WLAN with `aaa.N.dynamic_vlan=1` or `2`, FT-EAP stays off unless
+`option ft_vlan_ssid 'example'` in `/etc/config/unifi-openwrt` names
+that exact SSID (`-ft-vlan-ssid example`). An absent VLAN policy also
+leaves FT-EAP off. Use this experimental option only when both APs
+have the same VLANs. A fast transition skips the RADIUS login, so
+check the client's network and isolation after roaming both ways.
+In tests with a U6-Pro, a client on a RADIUS-assigned VLAN lost about
+two seconds of traffic on the way to the U6-Pro. A client on the
+native network did not.
 
 ### Not built
 
@@ -2258,9 +2272,10 @@ can run:
 **Mixed sites.** A UniFi AP may offer FT-SAE but omit FT-PSK on the same
 WLAN. A client that alternates between FT and a regular login may then
 try to reuse stale keys. For these sites, specify the peer's key types
-in `roaming_peers.json` as described above. The relay withholds FT-PSK
-or FT-SAE only if a configured peer lists the corresponding base type
-without its FT variant. The old scan-derived `ft_peers.json` is ignored.
+in `roaming_peers.json` as described above. A peer that lists a base key
+type without its FT variant rules out that variant on this WLAN. This
+also applies to Enterprise, for example `WPA-EAP` without `FT-EAP`.
+The old scan-derived `ft_peers.json` is ignored.
 An upgrade may therefore restore controller-requested FT key types.
 
 `nasid` stays OpenWrt's default, the BSSID without colons, which is what

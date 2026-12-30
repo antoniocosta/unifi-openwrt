@@ -62,6 +62,7 @@ func showPlan(w io.Writer, ap *openwrt.Client, stateDir string) int {
 		return no("The AP cannot be read (%v)", err)
 	}
 	apHost, uplinkPort, force11k = snap.IP, cfg.uplinkPort, cfg.force11k
+	ftVLANSSID = cfg.ftVLANSSID
 	snap.UplinkName, snap.RearUplink = cfg.uplinkPort, model.RearUplinkPort()
 	dropJackUplink(snap)
 	if up := snap.UplinkPortName(); up != "" {

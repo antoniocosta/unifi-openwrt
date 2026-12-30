@@ -163,12 +163,11 @@ type Features struct {
 	// with fast roaming gets the controller's mobility domain and key;
 	// without, it keeps OpenWrt's own, and clients do a full login when
 	// they move between this AP and a UniFi AP.
-	FTRelay bool
-	// NoFTPSK, NoFTSAE: SSIDs on which another AP of the LAN offers WPA2
-	// (WPA3) without its fast-roaming key type. This AP then leaves that
-	// type off too (see openwrt.RoamingPeers). Used only with FTRelay:
-	// without it this AP is in a mobility domain of its own.
-	NoFTPSK, NoFTSAE map[string]bool
+	FTRelay    bool
+	FTVLANSSID string // opt in one dynamic RADIUS WLAN to FT-EAP
+	// A configured peer offers the base key type without its fast-roaming
+	// variant. Leave that variant off too (see openwrt.RoamingPeers).
+	NoFTPSK, NoFTSAE, NoFTEAP map[string]bool
 	// SplitBSSOptions: The AP's Wi-Fi scripts cut a hostapd_bss_options
 	// entry at every space (the shell scripts, OpenWrt up to 24.10), so an
 	// entry may hold one word only.
@@ -183,13 +182,12 @@ type Features struct {
 	// RADIUS VLANs need confirmed AP/VLAN support.
 	APVLAN map[string]bool
 
-	// RADIUS and DynamicVLAN come from hostapd. EAPSHA256 also needs
-	// netifd to know the WPA3 Enterprise key management modes.
-	RADIUS, EAPSHA256, DynamicVLAN bool
-	EnterpriseUnknown              bool            // a failed probe says nothing about Enterprise support
-	ProbeError                     string          // why EnterpriseUnknown is set, for the log
-	NoRadios                       bool            // the AP was read but showed no radio, not even one switched off
-	CCMP, CMAC                     map[string]bool // per radio, like APVLAN
+	// EAPSHA256 and FTEAP need support in both hostapd and netifd.
+	RADIUS, EAPSHA256, FTEAP, DynamicVLAN bool
+	EnterpriseUnknown                     bool            // a failed probe says nothing about Enterprise support
+	ProbeError                            string          // why EnterpriseUnknown is set, for the log
+	NoRadios                              bool            // the AP was read but showed no radio, not even one switched off
+	CCMP, CMAC                            map[string]bool // per radio, like APVLAN
 }
 
 // Plan computes the UCI changes that make the AP match system_cfg. Settings
@@ -488,11 +486,18 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		if enc != "none" {
 			want["ieee80211w"] = pmf(cfg[a+"pmf.status"], cfg[a+"pmf.mode"])
 		}
+		ft := cfg[a+"ft.status"] == "enabled"
+		if ft && radius != nil && f.R {
+			if reason := enterpriseFTProblem(cfg, a, ssid, f); reason != "" {
+				ft = false
+				r.Notes = append(r.Notes, fmt.Sprintf("%s: FT-EAP left off: %s", ifs, reason))
+			}
+		}
 		for _, x := range []struct {
 			opt, what string
 			on, ok    bool
 		}{
-			{"ieee80211r", "802.11r (fast roaming)", radius == nil && cfg[a+"ft.status"] == "enabled", f.R},
+			{"ieee80211r", "802.11r (fast roaming)", ft, f.R},
 			{"ieee80211k", "802.11k", cfg[a+"11k.status"] == "enabled" || f.Force11k, f.K},
 			{"bss_transition", "802.11v (BSS transition)", cfg[a+"bss_transition"] == "enabled", f.V},
 		} {
@@ -558,7 +563,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		// a laptop never tried the OpenWrt AP even at -30 dBm (docs/internals.md).
 		var bssOpts []string
 		noFT := map[string]bool{}
-		if _, relayed := want["mobility_domain"]; relayed {
+		if _, relayed := want["mobility_domain"]; relayed && radius == nil {
 			noFT["WPA-PSK"], noFT["SAE"] = f.NoFTPSK[ssid], f.NoFTSAE[ssid]
 			for m, what := range map[string]string{"WPA-PSK": "WPA2", "SAE": "WPA3"} {
 				if noFT[m] {

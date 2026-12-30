@@ -580,6 +580,8 @@ grep -qa auth_server_shared_secret "$b" && grep -qa acct_server_shared_secret "$
 loader=/usr/share/ucode/wifi/iface.uc
 grep -qs 'netifd/hostapd\.sh' /lib/netifd/wireless/mac80211.sh && loader=/lib/netifd/hostapd.sh
 grep -qa WPA-EAP-SHA256 "$b" && grep -qs WPA-EAP-SHA256 "$loader" && grep -qs eap-eap2 "$loader" && echo eap256
+# FT-EAP-SHA384 alone does not count.
+tr '\0' '\n' < "$b" | grep -qE '(^| )FT-EAP( |$)' && grep -qsE "['\"]FT-EAP['\"]" "$loader" && echo ft-eap
 grep -qa dynamic_vlan "$b" && echo dynamic-vlan
 hostapd -v11r >/dev/null 2>&1 && echo 11r
 grep -q -a rrm_neighbor_report "$b" && echo 11k
@@ -624,7 +626,7 @@ func radioFeatures(out []byte, snap *Snapshot, failed bool) translate.Features {
 		has[l] = true
 	}
 	f := translate.Features{K: has["11k"], V: has["11v"], R: has["11r"], SplitBSSOptions: has["split-bss"],
-		RADIUS: has["radius"], EAPSHA256: has["eap256"], DynamicVLAN: has["dynamic-vlan"],
+		FTEAP: has["ft-eap"], RADIUS: has["radius"], EAPSHA256: has["eap256"], DynamicVLAN: has["dynamic-vlan"],
 		CCMP: map[string]bool{}, CMAC: map[string]bool{}, RequiresPSKFile: has["requires-psk-file"]}
 	f.EnterpriseUnknown = failed || snap == nil
 	if snap == nil {

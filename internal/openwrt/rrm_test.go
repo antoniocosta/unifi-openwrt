@@ -171,3 +171,16 @@ func TestParseRoamingPeers(t *testing.T) {
 		t.Error("broken JSON accepted")
 	}
 }
+
+func TestEnterpriseFTLimits(t *testing.T) {
+	for suites, want := range map[string]bool{
+		`"WPA-EAP"`: true, `"IEEE 802.1X/SHA-256"`: true,
+		`"WPA-EAP","FT-EAP"`: false, `"IEEE 802.1X","FT/IEEE 802.1X"`: false,
+		`"SAE"`: false, "": false,
+	} {
+		peers, _, err := ParseRoamingPeers([]byte(`[{"ssid":"example","bssid":"02:00:00:00:00:01","freq":5180,"akms":[` + suites + `]}]`))
+		if err != nil || len(peers) != 1 || peers.EnterpriseFTLimits()["example"] != want {
+			t.Errorf("akms %s: %v", suites, err)
+		}
+	}
+}
