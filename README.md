@@ -476,7 +476,8 @@ Contributors:
   pre-shared keys on the MX8500. Reported the adoption and file handling
   flaws fixed in 0.5.2 (GHSA-crjg-cg6v-j653), and reviewed and tested the
   fixes. Found the bridge loops in the mesh watcher, tested the fix on
-  hardware, and found a held port being moved to the wrong bridge.
+  hardware, and found a held port being moved to the wrong bridge. Fixed
+  a held port going back into the bridge after its removal from it.
   Reviewed WPA-Enterprise and wrote regression tests for it. Found and
   fixed every WLAN being switched off after a read of the AP that showed
   no radios, a failing apply that did not end after its retries, and
