@@ -319,8 +319,8 @@ func main() {
 				}
 			}
 			shapeReconcile(ap, s)
-			minRSSIKick(ap, s)
-			roamAssist(ap, s)
+			kicked := minRSSIKick(ap, s)
+			roamAssist(ap, s, kicked)
 			f := apFields(s, prev, info, radioCaps, radar, clients)
 			prev = s
 			return f
@@ -1867,7 +1867,7 @@ var lowRSSI = map[string]time.Time{} // first reading below the minimum
 
 const lowRSSIFor = 30 * time.Second
 
-func minRSSIKick(ap *openwrt.Client, s *openwrt.Snapshot) {
+func minRSSIKick(ap *openwrt.Client, s *openwrt.Snapshot) (kicked map[string]bool) {
 	if s == nil {
 		return
 	}
@@ -1907,6 +1907,11 @@ func minRSSIKick(ap *openwrt.Client, s *openwrt.Snapshot) {
 					log.Printf("MIN RSSI: %s at %d dBm < %d on %s: disconnecting", st.MAC, st.Signal, m, r.Band)
 					if err := ap.Kick(st.MAC); err != nil {
 						log.Printf("min rssi kick: %v", err)
+					} else {
+						if kicked == nil {
+							kicked = make(map[string]bool)
+						}
+						kicked[st.MAC] = true
 					}
 					delete(lowRSSI, st.MAC)
 				}
@@ -1918,6 +1923,7 @@ func minRSSIKick(ap *openwrt.Client, s *openwrt.Snapshot) {
 			delete(lowRSSI, m)
 		}
 	}
+	return kicked
 }
 
 // roamAssist: the WLANs' Roaming Assistant (wireless.N.btm_disassoc.*): a
@@ -1928,12 +1934,12 @@ var (
 	roamErr string
 )
 
-func roamAssist(ap *openwrt.Client, s *openwrt.Snapshot) {
+func roamAssist(ap *openwrt.Client, s *openwrt.Snapshot, kicked map[string]bool) {
 	if s == nil {
 		return
 	}
 	b, _ := os.ReadFile(ledCfgPath) // system_cfg.txt
-	send, noWNM := roam.Step(translate.RoamAssist(translate.ParseCfg(string(b))), s, time.Now(), func(iface string) (openwrt.BSSInfo, error) {
+	send, noWNM := roam.Step(translate.RoamAssist(translate.ParseCfg(string(b))), s, kicked, time.Now(), func(iface string) (openwrt.BSSInfo, error) {
 		bi, err := ap.BSSInfo(iface)
 		e := ""
 		if err != nil {

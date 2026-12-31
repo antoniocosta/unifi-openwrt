@@ -44,7 +44,7 @@ func TestRoamAssist(t *testing.T) {
 	ra := &RoamAssist{}
 	t0 := time.Unix(1000, 0)
 	step := func(sec int, s *Snapshot) ([]BTMRequest, []BTMRequest) {
-		return ra.Step(thr, s, t0.Add(time.Duration(sec)*time.Second), info)
+		return ra.Step(thr, s, nil, t0.Add(time.Duration(sec)*time.Second), info)
 	}
 	expect := func(sec int, s *Snapshot, nSend int) {
 		t.Helper()
@@ -112,7 +112,7 @@ func TestRoamAssistInactive(t *testing.T) {
 		for sec := 0; sec <= 300; sec += 10 {
 			s := &Snapshot{Radios: []Radio{{Band: "na", VAPs: []Radio{{Iface: "phy0-ap0", Mode: "Master", SSID: "home",
 				Stations: []Station{{MAC: mac, Signal: -80, Inactive: int64(inactive(sec)) * 1000}}}}}}}
-			send, _ := ra.Step(thr, s, time.Unix(1000+int64(sec), 0), func(string) (BSSInfo, error) {
+			send, _ := ra.Step(thr, s, nil, time.Unix(1000+int64(sec), 0), func(string) (BSSInfo, error) {
 				reads++
 				return BSSInfo{WNM: map[string]bool{mac: true}}, nil
 			})
@@ -196,5 +196,32 @@ func TestBTMRequestJSON(t *testing.T) {
 	}
 	if _, ok := m["disassociation_timer"]; ok {
 		t.Errorf("disassociation timer sent: %v", m)
+	}
+}
+
+func TestRoamAssistAfterKick(t *testing.T) {
+	const kicked, other = "02:00:00:00:00:01", "02:00:00:00:00:02"
+	thr := map[string]int{"example|wifi0": -65}
+	vap := Radio{Mode: "Master", SSID: "example", Iface: "phy0-ap0",
+		Stations: []Station{{MAC: kicked, Signal: -80}, {MAC: other, Signal: -75}}}
+	s := &Snapshot{Radios: []Radio{{VAPs: []Radio{vap}}}}
+	info := func(string) (BSSInfo, error) {
+		return BSSInfo{WNM: map[string]bool{kicked: true, other: true}}, nil
+	}
+	var ra RoamAssist
+	now := time.Unix(1000, 0)
+	ra.Step(thr, s, nil, now, info)
+	now = now.Add(RoamAfter)
+	send, noWNM := ra.Step(thr, s, map[string]bool{kicked: true}, now, info)
+	if len(send) != 1 || send[0].MAC != other || len(noWNM) != 0 {
+		t.Fatalf("after kick: send %v, noWNM %v", send, noWNM)
+	}
+	// A returning client has to spend another 30 s below the threshold.
+	now = now.Add(time.Second)
+	if send, _ := ra.Step(thr, s, nil, now, info); len(send) != 0 {
+		t.Fatalf("on return: %v", send)
+	}
+	if send, _ := ra.Step(thr, s, nil, now.Add(RoamAfter), info); len(send) != 1 || send[0].MAC != kicked {
+		t.Fatalf("after another low interval: %v", send)
 	}
 }
