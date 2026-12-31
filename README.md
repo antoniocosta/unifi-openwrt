@@ -195,7 +195,7 @@ has the row to copy and what each cell needs.
 | [TP-Link Deco M5](https://forum.openwrt.org/t/ipq4019-adding-support-for-tp-link-deco-m5/85061) | Qualcomm IPQ4019 (`ath10k`), Wi-Fi 5 | Snapshot | UAP-AC-HD (`U7HD`) | Network 10.6.109 on UniFi OS Server 5.1.42 | By [@krystofkrticka](https://github.com/krystofkrticka): Package install, adoption, a WLAN on the default network on 2.4 and 5 GHz, with the cable in the LAN port, client roaming. VLANs not yet tested |
 | [Linksys MX8500](https://openwrt.org/toh/linksys/mx8500) | Qualcomm IPQ8072A (`ath11k`), Wi-Fi 6E | 25.12.7 | U6 Enterprise (`U6ENT`) | Network 11.1.61 on a UDM Pro | By [@Darkwiiyou](https://github.com/Darkwiiyou): Several units adopted on 0.4.0. 6 GHz became configurable in UniFi with the Wi-Fi 6E fix, tested on one unit in log-only mode. Private pre-shared keys with VLANs need a patched `ath11k` driver there |
 | [ELECOM WAB-I1750-PS](https://openwrt.org/toh/hwdata/elecom/elecom_wab-i1750-ps) | Qualcomm Atheros QCA9558 (`ath9k`), Wi-Fi 5 | 24.10.8 | UAP-AC-Pro (`U7PG2`) | Network 11.1.61 on a UDM SE (UniFi OS 6.0.19) | By [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Wired adoption, WPA2 private pre-shared keys on 2.4 GHz with one key on the default network and one on a VLAN, clients counted in UniFi. A custom image with `uow` built in, for the 16 MB flash |
-| [Cudy WR3000 v1](https://openwrt.org/toh/cudy/wr3000_v1) | MediaTek MT7981BA (`mt76`), Wi-Fi 6 | 25.12.7 | U6 In-Wall (`U6IW`) | Network 11.1.65 on a UCG Ultra | By [@EzWiz21](https://github.com/EzWiz21): Wired. Adoption, two WLANs on a tagged VLAN on both radios (160 MHz on 5 GHz), the port list with link state, wired and wireless clients listed under the AP. Open fault: With `uplink_port` set and the cable in that port, wired clients on the other ports do not reach the gateway ([#57](https://github.com/antoniocosta/unifi-openwrt/issues/57)). Not tried: Guest portal, mesh |
+| [Cudy WR3000 v1](https://openwrt.org/toh/cudy/wr3000_v1) | MediaTek MT7981BA (`mt76`), Wi-Fi 6 | 25.12.7 | U6 In-Wall (`U6IW`) | Network 11.1.65 on a UCG Ultra | By [@EzWiz21](https://github.com/EzWiz21): Wired. Adoption, two WLANs on a tagged VLAN on both radios (160 MHz on 5 GHz), the port list with link state, wired and wireless clients listed under the AP. Did not work in this test: Port off, native VLAN, link speed, rates of wired clients. Open fault: With `uplink_port` set and the cable in that port, wired clients on the other ports do not reach the gateway ([#57](https://github.com/antoniocosta/unifi-openwrt/issues/57)). Works with your own `bridge-vlan` sections on `br-lan` (VLAN 1 untagged on all ports, the WLAN's VLAN tagged on the uplink). Not tried: Guest portal, mesh |
 
 ## What works
 
@@ -494,7 +494,8 @@ Contributors:
   cannot translate. Tested on ELECOM WAB-I1750-PS.
 - [@EzWiz21](https://github.com/EzWiz21): Reported and tested a Cudy WR3000
   v1, and found wired clients cut off from the gateway by a Wi-Fi VLAN on
-  the uplink port.
+  the uplink port. Found a Wi-Fi VLAN left off a bridge that has its own
+  `bridge-vlan` sections and no `vlan_filtering` option.
 - [@deWethouder](https://github.com/deWethouder): Found and fixed the mesh
   parent missing in UniFi when the uplink station is on a separate bridge,
   and the LAN switched to DHCP on an AP with a separate management

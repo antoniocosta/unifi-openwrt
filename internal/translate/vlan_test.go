@@ -579,3 +579,33 @@ func TestVLANUserFilteredBridge(t *testing.T) {
 		t.Errorf("VLAN 77 with the user's bridge-vlan: ports %q, want br-lan.77", got)
 	}
 }
+
+// A bridge with the user's own bridge-vlan sections and no vlan_filtering
+// option, as LuCI writes it: netifd filters it, so a Wi-Fi VLAN that has a
+// section goes on br-lan.<vid> and not on an 802.1Q device of a port.
+func TestVLANUserBridgeVLANWithoutFilteringOption(t *testing.T) {
+	cfg := Cfg{
+		"wireless.1.devname": "wifi0ap1", "wireless.1.ssid": "iot",
+		"bridge.2.devname": "br0.50", "bridge.2.port.1.devname": "wifi0ap1", "bridge.2.port.2.devname": "eth0.50",
+	}
+	cur := UCI{
+		"network.d": "device", "network.d.name": "br-lan", "network.d.type": "bridge", "network.d.ports": "'lan1' 'lan2' 'lan3' 'wan'",
+		"network.bv1": "bridge-vlan", "network.bv1.device": "br-lan", "network.bv1.vlan": "1", "network.bv1.ports": "'lan1:u*' 'lan2:u*' 'lan3:u*' 'wan:u*'",
+		"network.bv50": "bridge-vlan", "network.bv50.device": "br-lan", "network.bv50.vlan": "50", "network.bv50.ports": "'wan:t'",
+		"network.lan": "interface", "network.lan.device": "br-lan.1",
+		"network.uow50": "interface", "network.uow50.device": "br-uow50", "network.uow50.proto": "none",
+		"network.uowvlan50": "device", "network.uowvlan50.name": "br-uow50", "network.uowvlan50.type": "bridge", "network.uowvlan50.ports": "'lan1.50'",
+	}
+	p := runPlanVLAN(cfg, cur, Features{})
+	if !slices.Equal(p.lists["network.uowvlan50.ports"], []string{"br-lan.50"}) {
+		t.Fatalf("Wi-Fi VLAN 50 must move to br-lan.50: lists=%v vals=%v notes=%v", p.lists, p.vals, p.notes)
+	}
+	if len(p.dels) != 0 || p.vals["network.d.vlan_filtering"] != "" {
+		t.Fatalf("the user's bridge must stay as it is: dels=%v vals=%v", p.dels, p.vals)
+	}
+	// An explicit 0 means the user switched filtering off: the port device stays.
+	cur["network.d.vlan_filtering"] = "0"
+	if p := runPlanVLAN(cfg, cur, Features{}); len(p.ops) != 0 {
+		t.Fatalf("vlan_filtering 0 must keep lan1.50: ops=%v", p.ops)
+	}
+}

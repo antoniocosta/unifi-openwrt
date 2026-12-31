@@ -411,7 +411,9 @@ func planVLANs(cfg Cfg, cur UCI, f Features, r *Result, wifiIDs []string) ([]Op,
 		if hasOtherBrLan && sp.vlanOn && portNeedsBV {
 			r.Notes = append(r.Notes, "switch: another network section uses br-lan directly: bridge-vlan skipped")
 		}
-		if brKey != "" && cur[brKey+".vlan_filtering"] == "1" {
+		// netifd filters a bridge that has bridge-vlan sections unless
+		// vlan_filtering says otherwise, and LuCI writes no such option.
+		if vf, set := cur[brKey+".vlan_filtering"]; brKey != "" && (vf == "1" || (hasOtherBV && !set)) {
 			keepBridgeVLAN = true
 		}
 		for _, k := range existingUowBV {
