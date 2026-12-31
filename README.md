@@ -488,8 +488,10 @@ Contributors:
 - [@bi119aTe5hXk](https://github.com/bi119aTe5hXk): Built WPA2 private
   pre-shared keys with per-key VLANs, and found the key management
   override that stopped the radio on OpenWrt 23.05 and 24.10. Built
-  WPA-Enterprise with RADIUS and VLANs assigned per client. Tested on
-  ELECOM WAB-I1750-PS.
+  WPA-Enterprise with RADIUS and VLANs assigned per client. Found and fixed
+  a roaming request sent to a client that minimum RSSI had just
+  disconnected, and added the fast roaming relay's report of frames it
+  cannot translate. Tested on ELECOM WAB-I1750-PS.
 - [@EzWiz21](https://github.com/EzWiz21): Reported and tested a Cudy WR3000
   v1, and found wired clients cut off from the gateway by a Wi-Fi VLAN on
   the uplink port.
