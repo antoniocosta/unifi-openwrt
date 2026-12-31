@@ -55,8 +55,9 @@ type RoamAssist struct {
 // (translate.RoamAssist). info reads an interface from hostapd; it is only
 // called for an interface with a client due a request, once per Step.
 // Returns the requests to send, and the clients newly found without BSS
-// transition support.
-func (ra *RoamAssist) Step(thr map[string]int, s *Snapshot, now time.Time, info func(iface string) (BSSInfo, error)) (send, noWNM []BTMRequest) {
+// transition support. kicked lists clients disconnected by minimum RSSI
+// since this snapshot was taken.
+func (ra *RoamAssist) Step(thr map[string]int, s *Snapshot, kicked map[string]bool, now time.Time, info func(iface string) (BSSInfo, error)) (send, noWNM []BTMRequest) {
 	if ra.below == nil {
 		ra.below, ra.sent, ra.noWNM = map[string]time.Time{}, map[string]time.Time{}, map[string]bool{}
 	}
@@ -75,6 +76,9 @@ func (ra *RoamAssist) Step(thr map[string]int, s *Snapshot, now time.Time, info 
 				continue
 			}
 			for _, st := range v.Stations {
+				if kicked[st.MAC] {
+					continue
+				}
 				here[st.MAC] = true
 				if st.Signal == 0 || st.Signal >= t {
 					continue
