@@ -722,15 +722,27 @@ func TestFTEAPProbe(t *testing.T) {
 func TestFeatureScriptFTEAP(t *testing.T) {
 	for _, tc := range []struct {
 		binary, loader string
+		shell          bool
 		want           bool
 	}{
-		{"WPA-EAP FT-EAP", "'FT-EAP'", true},
-		{"FT-EAP ", `"FT-EAP"`, true},
-		{"FT-EAP-SHA384", "'FT-EAP'", false},
-		{"FT-EAP", "'FT-EAP-SHA384'", false},
+		{"WPA-EAP FT-EAP", "'FT-EAP'", false, true},
+		{"FT-EAP ", `"FT-EAP"`, false, true},
+		{"FT-EAP-SHA384", "'FT-EAP'", false, false},
+		{"FT-EAP", "'FT-EAP-SHA384'", false, false},
+		{"FT-EAP", `append wpa_key_mgmt "FT-EAP"`, true, true},
+		{"FT-EAP", `append wpa_key_mgmt "FT-EAP-SHA384"`, true, false},
 	} {
 		dir := t.TempDir()
-		for name, body := range map[string]string{"hostapd": "#!/bin/sh\nexit 1\n" + tc.binary + "\n", "iface.uc": tc.loader} {
+		files := map[string]string{"hostapd": "#!/bin/sh\nexit 1\n" + tc.binary + "\n", "iface.uc": tc.loader}
+		if tc.shell {
+			if err := os.Mkdir(filepath.Join(dir, "wireless"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			files["wireless/mac80211.sh"] = ". /lib/netifd/hostapd.sh"
+			files["hostapd.sh"] = tc.loader
+			files["iface.uc"] = "'FT-EAP'"
+		}
+		for name, body := range files {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 				t.Fatal(err)
 			}

@@ -391,7 +391,13 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 		if wl.unknown {
 			r.EnterpriseDeferred = cmp.Or(f.ProbeError, "unknown cause")
 			if keepEnterprise(cur, ifs, keepSections) {
-				r.Notes = append(r.Notes, fmt.Sprintf("wireless.%s: Enterprise capabilities unknown, leaving WLAN unchanged", n))
+				k := "wireless." + ifs + "."
+				if cur[k+"uow_radius"] != "" && cur[k+"ieee80211r"] == "1" && !keepEnterpriseFT(cfg, a, ssid, f, cur, k) {
+					r.clearEnterpriseFT(cur, k)
+					r.Notes = append(r.Notes, fmt.Sprintf("wireless.%s: Enterprise capabilities unknown, removing FT-EAP only", n))
+				} else {
+					r.Notes = append(r.Notes, fmt.Sprintf("wireless.%s: Enterprise capabilities unknown, leaving WLAN unchanged", n))
+				}
 				// The WLAN still counts for what is planned outside its
 				// section. A disabled one without uow_radius was left off
 				// by an earlier plan: A schedule must not turn it on.
@@ -437,6 +443,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 			// the one configured: leave it off (and do not create it).
 			r.Notes = append(r.Notes, fmt.Sprintf("wireless.%s (%q on %s): %s: left off", n, ssid, sec, note))
 			if ifs != "" && cur["wireless."+ifs+".uow_radius"] != "" {
+				r.clearEnterpriseFT(cur, "wireless."+ifs+".")
 				r.radiusOptions(cur, "wireless."+ifs+".", nil)
 			}
 			if ifs != "" && cur["wireless."+ifs+".disabled"] != "1" {
@@ -487,6 +494,9 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 			want["ieee80211w"] = pmf(cfg[a+"pmf.status"], cfg[a+"pmf.mode"])
 		}
 		ft := cfg[a+"ft.status"] == "enabled"
+		if radius != nil && want["disabled"] == "1" {
+			ft = false
+		}
 		if ft && radius != nil && f.R {
 			if reason := enterpriseFTProblem(cfg, a, ssid, f); reason != "" {
 				ft = false
@@ -655,6 +665,7 @@ func Plan(cfg Cfg, cur UCI, f Features) Result {
 			continue
 		}
 		if !ok && cur[key+".uow_radius"] != "" {
+			r.clearEnterpriseFT(cur, key+".")
 			r.radiusOptions(cur, key+".", nil)
 		}
 		if ok && !held[s] {
@@ -1102,29 +1113,41 @@ func planFT(cfg Cfg, a, ssid, ifs string, want map[string]string, cur UCI, k str
 		r.Notes = append(r.Notes, fmt.Sprintf("%s: fast roaming to and from UniFi APs is not possible here (it needs the kernel's veth driver, package kmod-veth, and the daemon running on the AP): clients do a full login when they move between this AP and a UniFi AP", ifs))
 		on = false
 	}
+	if !on {
+		return clearFT(cur, k)
+	}
+	want["mobility_domain"] = MobilityDomain(ssid)
+	want["pmk_r1_push"] = "1"
+	want["ft_psk_generate_local"] = "0"
+	lists := ftHolders(key)
 	var ops []Op
-	lists := map[string][]string{}
-	if on {
-		want["mobility_domain"] = MobilityDomain(ssid)
-		want["pmk_r1_push"] = "1"
-		want["ft_psk_generate_local"] = "0"
-		key = strings.ToLower(key)
-		lists["r0kh"] = []string{"ff:ff:ff:ff:ff:ff,*," + key}
-		lists["r1kh"] = []string{"00:00:00:00:00:00,00:00:00:00:00:00," + key}
-	} else {
-		for _, o := range ftOptions {
-			if old, has := cur[k+o]; has {
-				ops = append(ops, Op{Del: true, Key: k + o, Old: old})
-			}
+	for _, o := range []string{"r0kh", "r1kh"} {
+		old, has := cur[k+o]
+		if !has || !listEq(old, lists[o]) {
+			ops = append(ops, Op{Key: k + o, List: lists[o], Old: old, Secret: true})
+		}
+	}
+	return ops
+}
+
+func ftHolders(key string) map[string][]string {
+	key = strings.ToLower(key)
+	return map[string][]string{
+		"r0kh": {"ff:ff:ff:ff:ff:ff,*," + key},
+		"r1kh": {"00:00:00:00:00:00,00:00:00:00:00:00," + key},
+	}
+}
+
+func clearFT(cur UCI, k string) []Op {
+	var ops []Op
+	for _, o := range ftOptions {
+		if old, ok := cur[k+o]; ok {
+			ops = append(ops, Op{Del: true, Key: k + o, Old: old})
 		}
 	}
 	for _, o := range []string{"r0kh", "r1kh"} {
-		old, has := cur[k+o]
-		switch {
-		case lists[o] == nil && has:
+		if old, ok := cur[k+o]; ok {
 			ops = append(ops, Op{Del: true, Key: k + o, Old: old, Secret: true})
-		case lists[o] != nil && !listEq(old, lists[o]):
-			ops = append(ops, Op{Key: k + o, List: lists[o], Old: old, Secret: true})
 		}
 	}
 	return ops

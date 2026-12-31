@@ -2,6 +2,7 @@
 package translate
 
 import (
+	"cmp"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -226,7 +227,7 @@ func enterpriseFTProblem(cfg Cfg, a, ssid string, f Features) string {
 		return "unknown VLAN policy"
 	}
 	switch {
-	case !f.FTEAP:
+	case !f.EnterpriseUnknown && !f.FTEAP:
 		return "hostapd or the Wi-Fi script lacks FT-EAP"
 	case !f.FTRelay:
 		return "the fast roaming relay is not running"
@@ -236,4 +237,31 @@ func enterpriseFTProblem(cfg Cfg, a, ssid string, f Features) string {
 		return "another AP of this WLAN does not offer it"
 	}
 	return ""
+}
+
+// A failed probe can delay a new configuration. It must not extend
+// permission to use the old key or a withdrawn VLAN assignment.
+func keepEnterpriseFT(cfg Cfg, a, ssid string, f Features, cur UCI, k string) bool {
+	if cfg[a+"ft.status"] != "enabled" || enterpriseFTProblem(cfg, a, ssid, f) != "" || cmp.Or(cur[k+"dynamic_vlan"], "0") != cfg[a+"dynamic_vlan"] {
+		return false
+	}
+	// Do not keep fast roaming with the previous authentication server.
+	auth := a + "radius.auth.1."
+	if len(indices(cfg, a+"radius.auth")) != 1 || !listEq(cur[k+"auth_server"], []string{cfg[auth+"ip"]}) ||
+		cur[k+"auth_port"] != cfg[auth+"port"] || cur[k+"auth_secret"] != cfg[auth+"secret"] {
+		return false
+	}
+	for opt, list := range ftHolders(cfg[a+"iapp_key"]) {
+		if !listEq(cur[k+opt], list) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Result) clearEnterpriseFT(cur UCI, k string) {
+	if old, ok := cur[k+"ieee80211r"]; ok {
+		r.Ops = append(r.Ops, Op{Key: k + "ieee80211r", Del: true, Old: old})
+	}
+	r.Ops = append(r.Ops, clearFT(cur, k)...)
 }

@@ -1733,13 +1733,19 @@ With Fast Roaming on, FT-EAP needs 802.11r, FT-EAP in hostapd and the
 active Wi-Fi script, the [relay](#80211r-fast-roaming-with-unifi-aps)
 and a valid controller key. Otherwise clients still do a full login.
 With apply enabled an upgrade can turn on FT-EAP and reload Wi-Fi.
+A failed probe leaves a working Enterprise WLAN in place. If the
+controller withdraws Fast Roaming or changes its key, or the VLAN
+opt-in no longer applies, the daemon removes the old FT settings
+without waiting for the next successful probe.
 
 For a WLAN with `aaa.N.dynamic_vlan=1` or `2`, FT-EAP stays off unless
 `option ft_vlan_ssid 'example'` in `/etc/config/unifi-openwrt` names
 that exact SSID (`-ft-vlan-ssid example`). An absent VLAN policy also
 leaves FT-EAP off. Use this experimental option only when both APs
 have the same VLANs. A fast transition skips the RADIUS login, so
-check the client's network and isolation after roaming both ways.
+a change to a user's RADIUS permissions may only take effect at the
+next full login. Check the client's network and isolation after roaming
+both ways.
 In tests with a U6-Pro, a client on a RADIUS-assigned VLAN lost about
 two seconds of traffic on the way to the U6-Pro. A client on the
 native network did not.
