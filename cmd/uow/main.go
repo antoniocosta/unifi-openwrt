@@ -102,6 +102,7 @@ func main() {
 	planOn := flag.Bool("plan", false, "print what the controller's last saved settings would change on the AP this runs on and exit: Applies nothing, sends no inform")
 	anon := flag.Bool("anon", false, "with -doctor: Replace MAC and IPv4 addresses and the controller's name (for a bug report)")
 	ftOn := flag.Bool("ft-relay", true, "relay 802.11r key exchange and roam announcements between this AP and UniFi APs (daemon on the AP, kernel veth driver)")
+	flag.BoolVar(&ftEAP, "ft-eap", false, "fast roaming (FT-EAP) on Enterprise WLANs that have Fast Roaming on (experimental; off = a full RADIUS login on every roam)")
 	flag.StringVar(&ftVLANSSID, "ft-vlan-ssid", "", "allow FT-EAP on this dynamic RADIUS VLAN WLAN (exact SSID, experimental)")
 	ftVerbose := flag.Bool("ft-verbose", false, "log every relayed 802.11r frame and roam announcement")
 	experienceChecks := flag.Bool("experience-checks", false, "watch the clients' DHCP, ARP, DNS and ping frames for their Wi-Fi experience score: Listens only (daemon on the AP)")
@@ -1234,6 +1235,7 @@ func plan(ap *openwrt.Client, cfgPath string) (translate.Result, error) {
 	f.FTRelay = ftRelay != nil
 	f.NoFTPSK, f.NoFTSAE = scans.peers.FTLimits()
 	f.NoFTEAP = scans.peers.EnterpriseFTLimits()
+	f.FTEAPOff = !ftEAP
 	f.FTVLANSSID = ftVLANSSID
 	f.AutoChannel = acsPicks
 	f.APAddr = apHost
@@ -1352,6 +1354,9 @@ func dropJackUplink(s *openwrt.Snapshot) {
 
 // force11k: -force-11k.
 var force11k bool
+
+// ftEAP: -ft-eap.
+var ftEAP bool
 
 // ftVLANSSID: -ft-vlan-ssid.
 var ftVLANSSID string

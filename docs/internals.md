@@ -1729,10 +1729,13 @@ on each network, including what happens with an unmapped VLAN ID.
 The WLAN stays off for guest policies, Suite B 192, an integrated EAP
 server or local long-form RADIUS options that override the UCI aliases.
 
-With Fast Roaming on, FT-EAP needs 802.11r, FT-EAP in hostapd and the
+FT-EAP is off unless `option ft_eap '1'` is set in
+`/etc/config/unifi-openwrt` (`-ft-eap`): It has not run on a stock
+OpenWrt build yet. With the option and Fast Roaming on, FT-EAP needs
+802.11r, FT-EAP in hostapd and the
 active Wi-Fi script, the [relay](#80211r-fast-roaming-with-unifi-aps)
 and a valid controller key. Otherwise clients still do a full login.
-With apply enabled an upgrade can turn on FT-EAP and reload Wi-Fi.
+Switching the option on reloads Wi-Fi.
 A failed probe leaves a working Enterprise WLAN in place. If the
 controller withdraws Fast Roaming or changes its key, or the VLAN
 opt-in no longer applies, the daemon removes the old FT settings

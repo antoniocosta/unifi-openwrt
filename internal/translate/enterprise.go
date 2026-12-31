@@ -217,6 +217,9 @@ func (r *Result) radiusOptions(cur UCI, k string, opts map[string]string) {
 // new AP must get the assignment from the old one. Require the
 // administrator to name the WLAN on which to try this.
 func enterpriseFTProblem(cfg Cfg, a, ssid string, f Features) string {
+	if f.FTEAPOff {
+		return "not switched on (ft_eap)"
+	}
 	switch cfg[a+"dynamic_vlan"] {
 	case "0":
 	case "1", "2":

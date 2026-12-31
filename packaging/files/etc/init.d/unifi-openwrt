@@ -32,7 +32,8 @@ start_service() {
 	config_get discovery_from main discovery_from ''
 	local force_11k
 	config_get_bool force_11k main force_11k 0
-	local ft_relay ft_verbose ft_vlan_ssid
+	local ft_relay ft_verbose ft_vlan_ssid ft_eap
+	config_get_bool ft_eap main ft_eap 0
 	config_get ft_vlan_ssid main ft_vlan_ssid
 	config_get_bool ft_relay main ft_relay 1
 	config_get_bool ft_verbose main ft_verbose 0
@@ -59,6 +60,7 @@ start_service() {
 	[ "$discovery" = 1 ] && procd_append_param command -discovery
 	[ "$discovery" = 1 ] && [ -n "$discovery_from" ] && procd_append_param command -discovery-from "$discovery_from"
 	[ "$ft_relay" = 0 ] && procd_append_param command -ft-relay=false
+	[ "$ft_eap" = 1 ] && procd_append_param command -ft-eap
 	[ -n "$ft_vlan_ssid" ] && procd_append_param command "-ft-vlan-ssid=$ft_vlan_ssid"
 	[ "$ft_verbose" = 1 ] && procd_append_param command -ft-verbose
 	[ "$experience_checks" = 1 ] && procd_append_param command -experience-checks

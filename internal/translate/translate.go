@@ -165,6 +165,9 @@ type Features struct {
 	// they move between this AP and a UniFi AP.
 	FTRelay    bool
 	FTVLANSSID string // opt in one dynamic RADIUS WLAN to FT-EAP
+	// FTEAPOff: -ft-eap is not given. Enterprise WLANs keep the full
+	// RADIUS login on every roam, as before FT-EAP existed.
+	FTEAPOff bool
 	// A configured peer offers the base key type without its fast-roaming
 	// variant. Leave that variant off too (see openwrt.RoamingPeers).
 	NoFTPSK, NoFTSAE, NoFTEAP map[string]bool

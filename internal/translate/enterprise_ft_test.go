@@ -152,3 +152,16 @@ func TestEnterpriseFTVLANChanges(t *testing.T) {
 		})
 	}
 }
+
+// Without -ft-eap no Enterprise WLAN gets FT-EAP, whatever the AP offers.
+func TestEnterpriseFTNeedsOptIn(t *testing.T) {
+	cfg := Cfg{"aaa.1.dynamic_vlan": "0", "aaa.1.iapp_key": "00112233445566778899aabbccddeeff"}
+	f := Features{FTEAP: true, FTRelay: true}
+	if got := enterpriseFTProblem(cfg, "aaa.1.", "home", f); got != "" {
+		t.Fatalf("with the option: %q", got)
+	}
+	f.FTEAPOff = true
+	if got := enterpriseFTProblem(cfg, "aaa.1.", "home", f); got != "not switched on (ft_eap)" {
+		t.Fatalf("without the option: %q", got)
+	}
+}
