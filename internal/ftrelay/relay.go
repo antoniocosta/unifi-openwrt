@@ -457,6 +457,10 @@ func (r *Relay) handle(bridge string, bridgeMAC MAC, f []byte, outgoing bool, no
 	local := r.local(bridge)
 	switch binary.BigEndian.Uint16(f[12:]) {
 	case EtherRRB:
+		// Other protocols share the OUI Extended EtherType with RRB.
+		if !bytes.HasPrefix(p, rrbPrefix) {
+			return nil
+		}
 		if outgoing {
 			// hostapd -> UniFi APs
 			if _, mine := local[src]; !mine {
@@ -467,6 +471,9 @@ func (r *Relay) handle(bridge string, bridgeMAC MAC, f []byte, outgoing bool, no
 			}
 			u, ok := ToUniFi(p, src, dst)
 			if !ok {
+				if r.Verbose {
+					r.logOnceAt(now, "rrb out "+bridge, "FT: RRB skipped on %s: unexpected outgoing layout", bridge)
+				}
 				return nil
 			}
 			if r.Verbose {
@@ -477,6 +484,9 @@ func (r *Relay) handle(bridge string, bridgeMAC MAC, f []byte, outgoing bool, no
 		// UniFi AP -> hostapd
 		up, isrc, idst, ok := FromUniFi(p)
 		if !ok {
+			if r.Verbose && !IsUpstream(p) {
+				r.logOnceAt(now, "rrb in "+bridge, "FT: RRB skipped on %s: unexpected incoming layout", bridge)
+			}
 			if _, mine := local[dst]; !mine && IsUpstream(p) && src != bridgeMAC {
 				r.logOnce("upstream "+src.String(), "FT: %s sends key-exchange frames in upstream hostapd's layout (an OpenWrt AP without this relay): hostapd talks to it directly", src)
 			}

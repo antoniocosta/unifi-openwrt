@@ -433,3 +433,45 @@ func TestRoamReplay(t *testing.T) {
 		t.Errorf("announcements past their age remembered: %v", r.dropped)
 	}
 }
+
+func TestOtherOUIProtocols(t *testing.T) {
+	r, logs := testRelay(t)
+	for _, p := range [][]byte{{8, 0, 9, 0, 3}, {0, 0x13, 0x74, 0, 2}, rrbPrefix[:4], nil} {
+		for _, outgoing := range []bool{false, true} {
+			f := Frame(Broadcast, r.bss[0].BSSID, EtherRRB, p)
+			if out := r.handle("br-lan", MAC{}, f, outgoing, time.Now()); len(out) != 0 || len(*logs) != 0 {
+				t.Fatalf("treated %x as RRB (outgoing %v)", p, outgoing)
+			}
+		}
+	}
+}
+
+func TestSkippedRRB(t *testing.T) {
+	r, logs := testRelay(t)
+	now := time.Unix(1000, 0)
+	f := Frame(Broadcast, r.bss[0].BSSID, EtherRRB, rrbPrefix)
+	send := func(outgoing bool) {
+		if len(r.handle("br-lan", MAC{}, f, outgoing, now)) != 0 {
+			t.Fatal("relayed a truncated RRB frame")
+		}
+	}
+	r.Verbose = false
+	send(false)
+	send(true)
+	if len(*logs) != 0 {
+		t.Fatal(*logs)
+	}
+	r.Verbose = true
+	for range 2 {
+		send(false)
+		send(true)
+	}
+	if len(*logs) != 2 || !strings.Contains((*logs)[0], "incoming") || !strings.Contains((*logs)[1], "outgoing") {
+		t.Fatal(*logs)
+	}
+	now = now.Add(logOnceInterval + time.Second)
+	send(false)
+	if len(*logs) != 3 {
+		t.Fatal(*logs)
+	}
+}

@@ -2372,7 +2372,9 @@ OpenWrt 25.12.6 (TP-Link OnHub) and a UniFi Express 7, WPA2/WPA3 WLAN:
 - Phones.
 
 Switch: `option ft_relay '0'` in `/etc/config/unifi-openwrt`.
-`option ft_verbose '1'` logs every relayed frame.
+`option ft_verbose '1'` logs every relayed frame. It also reports unrecognised
+RRB layouts, rate limited per bridge and direction. Other protocols
+using EtherType 0x88b7 do not count as RRB.
 
 ### WPA2 private pre-shared keys
 
