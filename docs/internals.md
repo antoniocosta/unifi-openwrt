@@ -1730,8 +1730,11 @@ The WLAN stays off for guest policies, Suite B 192, an integrated EAP
 server or local long-form RADIUS options that override the UCI aliases.
 
 FT-EAP is off unless `option ft_eap '1'` is set in
-`/etc/config/unifi-openwrt` (`-ft-eap`): It has not run on a stock
-OpenWrt build yet. With the option and Fast Roaming on, FT-EAP needs
+`/etc/config/unifi-openwrt` (`-ft-eap`): It is tested on one AP so far
+(ELECOM WAB-I1750-PS, OpenWrt 25.12.7). With per-client VLANs and
+protected management frames, a kernel fault leaves the AP's roaming
+requests unprotected and clients ignore them.
+With the option and Fast Roaming on, FT-EAP needs
 802.11r, FT-EAP in hostapd and the
 active Wi-Fi script, the [relay](#80211r-fast-roaming-with-unifi-aps)
 and a valid controller key. Otherwise clients still do a full login.
